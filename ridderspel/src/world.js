@@ -19,6 +19,7 @@ function tierAt(x) {
 
 class World {
   constructor(seed) {
+    this.seed = seed;
     const rng = mulberry32(seed);
     this.platforms = [];
     this.wells = [];

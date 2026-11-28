@@ -4,8 +4,8 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 
 class Game {
-  constructor() {
-    this.world = new World((Math.random() * 1e9) | 0);
+  constructor(seed = (Math.random() * 1e9) | 0, fresh = true) {
+    this.world = new World(seed);
     this.player = new Player();
     this.creatures = [];
     this.pickups = [];
@@ -22,6 +22,9 @@ class Game {
     this.nightAnnounced = false;
     this.hungerWarned = false;
     this.fullWarnT = 0;
+    this.autosaveT = AUTOSAVE_INTERVAL;
+    this.savedFlash = 0;
+    if (!fresh) return; // bij laden vult loadGame() de rest in
 
     for (let i = 0; i < 4; i++) this.spawn(800 + i * 450, i % 2 ? 'zwijn' : 'wolf');
     this.msg('Overleef! Eet elke dag ' + MEAT_PER_DAY + ' stukken vlees en drink ' + WATER_PER_DAY + ' glas water.', '#f3e3b5');
@@ -194,10 +197,18 @@ class Game {
     if (p.hp <= 0) {
       p.hp = 0; p.dead = true;
       state = 'dead';
+      deleteSave(); // dood = opslag weg, anders kun je eindeloos vlak voor je dood herladen
     }
   }
 
   // ---- Dagwissel ----
+  save() {
+    if (this.player.dead) return;
+    if (saveGame(this)) this.savedFlash = 2;
+    else this.msg('Opslaan mislukt (browser blokkeert opslag).', '#ff8a7a');
+    this.autosaveT = AUTOSAVE_INTERVAL;
+  }
+
   endOfDay() {
     const mm = Math.max(0, MEAT_PER_DAY - this.eaten);
     const mw = Math.max(0, WATER_PER_DAY - this.drunk);
@@ -221,7 +232,10 @@ class Game {
       this.msg('Honger en dorst! Tekort: ' + parts.join(' en ') + ' (-' + dmg + ' HP)', '#ff6a5a');
       this.hurtPlayer(dmg, undefined, true);
     }
-    if (!this.player.dead) this.msg('Dag ' + this.day + ' breekt aan. De putten zijn weer vol.', '#f3e3b5');
+    if (!this.player.dead) {
+      this.msg('Dag ' + this.day + ' breekt aan. De putten zijn weer vol.', '#f3e3b5');
+      this.save();
+    }
   }
 
   // ---- Update ----
@@ -229,6 +243,7 @@ class Game {
     const p = this.player;
     if (pressed.KeyI || pressed.Tab) this.invOpen = !this.invOpen;
     for (const m of this.messages) m.t -= dt;
+    this.savedFlash = Math.max(0, this.savedFlash - dt);
     this.messages = this.messages.filter(m => m.t > 0);
 
     if (this.invOpen) {
@@ -257,6 +272,9 @@ class Game {
     if (pressed.Digit1) this.consume('vlees');
     if (pressed.Digit2) this.consume('water');
     if (pressed.KeyE) this.interact();
+    if (pressed.KeyK) this.save();
+    this.autosaveT -= dt;
+    if (this.autosaveT <= 0) this.save();
 
     if ((pressed.KeyJ || mouse.clicked) && p.attackCd <= 0) {
       p.attackT = 0.25; p.attackCd = 0.42; p.swingId++;
@@ -405,6 +423,9 @@ function drawTitle(title, lines) {
 }
 
 const menuBg = new Game();
+let savedData = readSave();
+
+function startNew() { deleteSave(); game = new Game(); state = 'play'; game.save(); }
 
 function frame(dt) {
   if (state === 'start') {
@@ -420,9 +441,15 @@ function frame(dt) {
       'A/D lopen · W/Spatie springen · J of klik aanvallen',
       'E put/kist gebruiken · I inventaris · 1 eten · 2 drinken',
       '',
-      'Druk op ENTER om te beginnen',
+      ...(savedData
+        ? ['ENTER: verder spelen (dag ' + savedData.day + ', level ' + savedData.player.level + ', opgeslagen ' + saveAgeText(savedData.savedAt) + ')',
+           'N: nieuw spel (je opgeslagen spel wordt gewist)']
+        : ['Druk op ENTER om te beginnen']),
     ]);
-    if (pressed.Enter) { game = new Game(); state = 'play'; }
+    if (pressed.Enter) {
+      if (savedData) { game = loadGame(savedData); state = 'play'; }
+      else startNew();
+    } else if (pressed.KeyN && savedData) startNew();
   } else if (state === 'play') {
     game.update(dt);
     game.draw();
@@ -434,7 +461,7 @@ function frame(dt) {
       '',
       'Druk op R om opnieuw te beginnen',
     ]);
-    if (pressed.KeyR) { game = new Game(); state = 'play'; }
+    if (pressed.KeyR) { savedData = null; startNew(); }
   }
 }
 
@@ -446,6 +473,9 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+// Opslaan bij sluiten of wegklikken van het tabblad
+addEventListener('pagehide', () => { if (state === 'play') saveGame(game); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') saveGame(game); });
 function toCanvas(e) {
   const r = canvas.getBoundingClientRect();
   mouse.x = (e.clientX - r.left) * (W / r.width);

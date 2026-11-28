@@ -58,6 +58,14 @@ function drawHUD(ctx, g) {
   ctx.fillStyle = waterOk ? '#6fdc6f' : '#ff8a7a';
   ctx.fillText(g.drunk + ' / ' + WATER_PER_DAY + ' gedronken', 188, 107);
 
+  // Opslag-indicator
+  if (g.savedFlash > 0) {
+    ctx.globalAlpha = Math.min(1, g.savedFlash);
+    ctx.fillStyle = '#6fdc6f'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText('Opgeslagen', W - 14, 92); ctx.textAlign = 'left';
+    ctx.globalAlpha = 1;
+  }
+
   // Uitrusting rechtsboven
   panel(ctx, W - 200, 10, 190, 64);
   drawItemIcon(ctx, p.weapon, W - 192, 18, 30);
@@ -81,7 +89,7 @@ function drawHUD(ctx, g) {
   // Besturing
   ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '11px sans-serif'; ctx.textAlign = 'right';
   ctx.fillText('A/D lopen · W/Spatie springen · S omlaag · J/klik aanvallen', W - 12, H - 26);
-  ctx.fillText('E gebruiken · I inventaris · 1 eten · 2 drinken', W - 12, H - 12);
+  ctx.fillText('E gebruiken · I inventaris · 1 eten · 2 drinken · K opslaan', W - 12, H - 12);
   ctx.textAlign = 'left';
 
   // Interactie-hint
