@@ -1,10 +1,58 @@
-// ===== Opslaan & laden (localStorage in de browser) =====
+// ===== Spelers & opslaan (localStorage in de browser) =====
+// Elke speler (naam) heeft een eigen opslag. Alles staat op dit apparaat.
 
-const SAVE_KEY = 'laatste-ridder-save';
-const SAVE_VERSION = 1;
+const PROFILES_KEY = 'laatste-ridder-profielen';
+const OLD_SAVE_KEY = 'laatste-ridder-save'; // opslag uit de eerste versie (zonder namen)
+const SAVE_VERSION = 2;
 const AUTOSAVE_INTERVAL = 30; // seconden
+const MAX_PROFILES = 5;
+
+function storageGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function storageSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+function storageDel(k) { try { localStorage.removeItem(k); } catch (e) { /* niets aan te doen */ } }
+
+function readProfiles() {
+  try {
+    const d = JSON.parse(storageGet(PROFILES_KEY));
+    if (d && Array.isArray(d.list)) return d;
+  } catch (e) { /* kapot: opnieuw beginnen */ }
+  return { list: [], last: null };
+}
+let profiles = readProfiles();
+let currentPlayer = profiles.list.includes(profiles.last) ? profiles.last : null;
+
+function writeProfiles() { storageSet(PROFILES_KEY, JSON.stringify(profiles)); }
+function saveKey(name) { return 'laatste-ridder-save:' + name.toLowerCase(); }
+
+function validateName(raw) {
+  const name = (raw || '').trim().replace(/\s+/g, ' ');
+  if (!name) return { error: 'Vul een naam in.' };
+  if (name.length > 12) return { error: 'Maximaal 12 tekens.' };
+  if (!/^[\p{L}\p{N} _-]+$/u.test(name)) return { error: 'Alleen letters, cijfers en spaties.' };
+  if (profiles.list.some(n => n.toLowerCase() === name.toLowerCase())) return { error: 'Die naam bestaat al.' };
+  return { name };
+}
+
+function addProfile(name) {
+  // De allereerste speler neemt een eventuele oude opslag (van vóór de namen) over
+  if (profiles.list.length === 0) {
+    const old = storageGet(OLD_SAVE_KEY);
+    if (old) { storageSet(saveKey(name), old); storageDel(OLD_SAVE_KEY); }
+  }
+  profiles.list.push(name);
+  selectProfile(name);
+}
+function selectProfile(name) { currentPlayer = name; profiles.last = name; writeProfiles(); }
+function removeProfile(name) {
+  profiles.list = profiles.list.filter(n => n !== name);
+  storageDel(saveKey(name));
+  if (currentPlayer === name) currentPlayer = null;
+  if (profiles.last === name) profiles.last = null;
+  writeProfiles();
+}
 
 function saveGame(g) {
+  if (!currentPlayer) return false;
   const p = g.player;
   const data = {
     v: SAVE_VERSION,
@@ -16,40 +64,35 @@ function saveGame(g) {
     player: {
       x: p.x, y: p.y, facing: p.facing,
       hp: p.hp, maxHp: p.maxHp,
-      level: p.level, xp: p.xp,
-      weapon: p.weapon, armor: p.armor,
+      level: p.level, xp: p.xp, gold: p.gold,
+      weapon: p.weapon, armor: p.armor, shield: p.shield,
+      buffs: p.buffs,
       slots: p.inv.slots,
     },
     wells: g.world.wells.map(w => w.lastDay),
     chests: g.world.chests.map(c => c.open),
     pickups: g.pickups.map(it => ({ id: it.id, n: it.n, x: it.x, y: it.y })),
   };
-  try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
-    return true;
-  } catch (e) {
-    return false; // bijv. privévenster of opslag geblokkeerd
-  }
+  return storageSet(saveKey(currentPlayer), JSON.stringify(data));
 }
 
-function readSave() {
+function readSave(name = currentPlayer) {
+  if (!name) return null;
   try {
-    const d = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (!d || d.v !== SAVE_VERSION || !d.player) return null;
+    const d = JSON.parse(storageGet(saveKey(name)));
+    if (!d || !(d.v === 1 || d.v === 2) || !d.player) return null;
     return d;
   } catch (e) {
     return null;
   }
 }
 
-function deleteSave() {
-  try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* niets aan te doen */ }
-}
+function deleteSave(name = currentPlayer) { if (name) storageDel(saveKey(name)); }
 
 function loadGame(d) {
   const g = new Game(d.seed, false);
   const p = g.player, s = d.player;
-  const validItem = id => typeof id === 'string' && ITEMS[id];
+  const valid = (id, type) => typeof id === 'string' && ITEMS[id] && (!type || ITEMS[id].type === type);
 
   g.day = d.day; g.time = d.time;
   g.eaten = d.eaten; g.drunk = d.drunk;
@@ -60,21 +103,25 @@ function loadGame(d) {
   p.x = s.x; p.y = s.y; p.facing = s.facing || 1;
   p.hp = s.hp; p.maxHp = s.maxHp;
   p.level = s.level; p.xp = s.xp;
-  p.weapon = validItem(s.weapon) ? s.weapon : 'zwaard_hout';
-  p.armor = validItem(s.armor) ? s.armor : null;
+  p.gold = s.gold || 0;
+  p.weapon = valid(s.weapon, 'weapon') ? s.weapon : 'zwaard_hout';
+  p.armor = valid(s.armor, 'armor') ? s.armor : null;
+  p.shield = s.shield === undefined ? 'schild_hout' : (valid(s.shield, 'shield') ? s.shield : null); // v1 had nog geen schild
+  p.buffs = { kracht: (s.buffs && s.buffs.kracht) || 0 };
   p.inv.slots = p.inv.slots.map((_, i) => {
     const it = s.slots[i];
-    return it && validItem(it.id) && it.n > 0 ? { id: it.id, n: it.n } : null;
+    return it && valid(it.id) && it.n > 0 ? { id: it.id, n: Math.min(it.n, ITEMS[it.id].stack || 1) } : null;
   });
 
+  // De wereld wordt uit dezelfde 'seed' opnieuw opgebouwd; daarna zetten we kisten/putten terug
   (d.wells || []).forEach((v, i) => { if (g.world.wells[i]) g.world.wells[i].lastDay = v; });
-  (d.chests || []).forEach((v, i) => { if (g.world.chests[i]) g.world.chests[i].open = v; });
+  if (d.v === 2) (d.chests || []).forEach((v, i) => { if (g.world.chests[i]) g.world.chests[i].open = v; });
   for (const it of d.pickups || []) {
-    if (validItem(it.id)) g.pickups.push({ id: it.id, n: it.n, x: it.x, y: it.y, w: 20, h: 20, vx: 0, vy: 0, age: 1 });
+    if (valid(it.id) || it.id === 'goud') g.pickups.push({ id: it.id, n: it.n, x: it.x, y: it.y, w: 20, h: 20, vx: 0, vy: 0, age: 1 });
   }
 
   g.camX = Math.max(0, Math.min(WORLD_W - W, p.x + p.w / 2 - W / 2));
-  g.msg('Welkom terug! Dag ' + g.day + ', level ' + p.level + '.', '#f3e3b5');
+  g.msg('Welkom terug, ' + currentPlayer + '! Dag ' + g.day + ', level ' + p.level + '.', COL.parchment);
   return g;
 }
 

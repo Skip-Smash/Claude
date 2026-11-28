@@ -13,34 +13,50 @@ class Player {
     this.onGround = true;
     this.maxHp = 100; this.hp = 100;
     this.level = 1; this.xp = 0;
+    this.gold = 0;
     this.weapon = 'zwaard_hout';
     this.armor = null;
+    this.shield = 'schild_hout';
     this.inv = new Inventory(20);
     this.inv.add('vlees', 2);
+    this.inv.add('appel', 2);
+    this.buffs = { kracht: 0 };
     this.attackT = 0; this.attackCd = 0; this.swingId = 0;
+    this.blocking = false;
     this.invuln = 0;
     this.kbT = 0; this.kbVx = 0;
     this.walkAnim = 0;
     this.dead = false;
   }
-  get dmg() { return ITEMS[this.weapon].dmg + (this.level - 1) * 2; }
-  get def() { return this.armor ? ITEMS[this.armor].def : 0; }
+  get dmg() {
+    const base = ITEMS[this.weapon].dmg + (this.level - 1) * 2;
+    return Math.round(base * (this.buffs.kracht > 0 ? 1.5 : 1));
+  }
+  get def() {
+    return (this.armor ? ITEMS[this.armor].def : 0) + (this.shield ? ITEMS[this.shield].def : 0);
+  }
+  get block() { return this.shield ? ITEMS[this.shield].block : 0; }
   xpNeeded() { return 40 + this.level * 30; }
 
   attackBox() {
-    const w = 58, h = 46;
-    return { x: this.facing > 0 ? this.x + this.w - 4 : this.x - w + 4, y: this.y + 4, w, h };
+    const w = 60, h = 48;
+    return { x: this.facing > 0 ? this.x + this.w - 4 : this.x - w + 4, y: this.y + 2, w, h };
   }
 
   update(dt, world) {
-    // Beweging
+    let dir = 0;
+    if (keys.KeyA || keys.ArrowLeft) dir -= 1;
+    if (keys.KeyD || keys.ArrowRight) dir += 1;
+
+    this.blocking = !!(keys.KeyL || mouse.right) && !!this.shield && this.onGround && this.attackT <= 0 && this.kbT <= 0;
+
     if (this.kbT > 0) {
       this.kbT -= dt;
       this.vx = this.kbVx;
+    } else if (this.blocking) {
+      this.vx = 0;
+      if (dir) this.facing = dir; // je kunt wel draaien achter je schild
     } else {
-      let dir = 0;
-      if (keys.KeyA || keys.ArrowLeft) dir -= 1;
-      if (keys.KeyD || keys.ArrowRight) dir += 1;
       this.vx = dir * PLAYER_SPEED;
       if (dir) this.facing = dir;
       if ((pressed.KeyW || pressed.ArrowUp || pressed.Space) && this.onGround) {
@@ -71,13 +87,14 @@ class Player {
 
     this.attackCd -= dt;
     this.invuln = Math.max(0, this.invuln - dt);
+    this.buffs.kracht = Math.max(0, this.buffs.kracht - dt);
   }
 }
 
 const CREATURES = {
-  wolf:   { name: 'Wolf',   hp: 26, dmg: 6,  speed: 135, w: 46, h: 26, xp: 10, aggro: 300, drops: [['vlees', 1, 1.0]] },
-  zwijn:  { name: 'Zwijn',  hp: 50, dmg: 10, speed: 75,  w: 52, h: 32, xp: 18, aggro: 260, charge: 290, drops: [['vlees', 2, 1.0]] },
-  skelet: { name: 'Skelet', hp: 70, dmg: 14, speed: 70,  w: 26, h: 52, xp: 30, aggro: 420, drops: [['gear', 1, 0.25], ['vlees', 1, 0.3]] },
+  wolf:   { name: 'Wolf',   hp: 26, dmg: 6,  speed: 135, w: 46, h: 28, xp: 10, aggro: 300, gold: [1, 2], drops: [['vlees', 1, 1.0]] },
+  zwijn:  { name: 'Zwijn',  hp: 50, dmg: 10, speed: 75,  w: 52, h: 32, xp: 18, aggro: 260, charge: 290, gold: [2, 4], drops: [['vlees', 2, 1.0]] },
+  skelet: { name: 'Skelet', hp: 70, dmg: 14, speed: 70,  w: 26, h: 52, xp: 30, aggro: 420, gold: [3, 7], drops: [['gear', 1, 0.25], ['drank_genezing', 1, 0.1]] },
 };
 
 class Creature {
@@ -90,8 +107,10 @@ class Creature {
     this.dmg = Math.round(d.dmg * diff);
     this.home = x;
     this.dir = Math.random() < 0.5 ? -1 : 1;
+    this.lastDir = this.dir;
     this.state = 'patrol'; this.timer = 1;
     this.chargeCd = 0;
+    this.stun = 0;
     this.hurt = 0; this.attackCd = 0;
     this.kbT = 0; this.kbVx = 0;
     this.lastSwing = -1;
@@ -103,6 +122,7 @@ class Creature {
     this.hurt = Math.max(0, this.hurt - dt);
     this.attackCd -= dt;
     this.chargeCd -= dt;
+    if (this.stun > 0) { this.stun -= dt; return; }
 
     if (this.kbT > 0) {
       this.kbT -= dt;
@@ -116,7 +136,7 @@ class Creature {
 
       if (this.state === 'charge') {
         this.x += this.chargeDir * this.def.charge * dt;
-        moving = 1;
+        moving = 1.5;
         this.timer -= dt;
         if (this.timer <= 0) { this.state = 'chase'; this.chargeCd = 2.2; }
       } else if (!player.dead && dist < this.def.aggro && dy < 140) {
@@ -137,14 +157,15 @@ class Creature {
         }
         if (Math.abs(this.x - this.home) > 220) this.dir = Math.sign(this.home - this.x);
         this.x += this.dir * this.def.speed * 0.4 * dt;
-        moving = this.dir !== 0 ? 0.5 : 0;
+        moving = this.dir !== 0 ? 0.6 : 0;
       }
+      if (this.dir) this.lastDir = this.dir;
       this.anim += dt * 10 * moving;
     }
     this.x = Math.max(0, Math.min(WORLD_W - this.w, this.x));
   }
 
-  get facing() { return this.state === 'charge' ? this.chargeDir : (this.dir || 1); }
+  get facing() { return this.state === 'charge' ? this.chargeDir : this.lastDir; }
 }
 
 function overlap(a, b) {

@@ -1,6 +1,6 @@
-// ===== Wereld: terrein, putten, kisten =====
+// ===== Wereld: terrein, putten, kisten, handelaars =====
 
-const GROUND_Y = 460;
+const GROUND_Y = 459;   // veelvoud van PX, zodat de pixels netjes op het raster vallen
 const WORLD_W = 9000;
 
 function mulberry32(a) {
@@ -11,6 +11,8 @@ function mulberry32(a) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+const snap = v => Math.round(v / PX) * PX;
 
 // Hoe verder naar rechts, hoe beter de buit (en hoe sterker de wezens)
 function tierAt(x) {
@@ -25,45 +27,53 @@ class World {
     this.wells = [];
     this.chests = [];
     this.trees = [];
+    this.bushes = [];
     this.rocks = [];
+    this.merchants = [];
+
+    // Handelaars: één bij de start en verderop in elk gebied
+    for (const mx of [360, 3150, 6150]) {
+      this.merchants.push({ x: mx, y: GROUND_Y - 22 * PX, w: 30 * PX, h: 22 * PX, tier: tierAt(mx) });
+    }
+    const nearMerchant = x => this.merchants.some(m => Math.abs(m.x + m.w / 2 - x) < 170);
 
     // Zwevende platforms
-    let x = 500;
+    let x = 520;
     while (x < WORLD_W - 400) {
-      const w = 120 + rng() * 160;
-      const y = GROUND_Y - 90 - rng() * 110;
-      this.platforms.push({ x, y, w, h: 16 });
+      const w = snap(120 + rng() * 160);
+      const y = snap(GROUND_Y - 90 - rng() * 110);
+      this.platforms.push({ x: snap(x), y, w, h: 5 * PX });
       x += 320 + rng() * 420;
     }
 
     // Waterputten (vullen elke dag opnieuw)
-    for (let wx = 650; wx < WORLD_W - 200; wx += 1300 + rng() * 500) {
-      this.wells.push({ x: wx, y: GROUND_Y - 64, w: 56, h: 64, lastDay: 0 });
+    for (let wx = 680; wx < WORLD_W - 200; wx += 1300 + rng() * 500) {
+      let px = wx;
+      while (nearMerchant(px)) px += 120;
+      this.wells.push({ x: snap(px), y: GROUND_Y - 21 * PX, w: 20 * PX, h: 21 * PX, lastDay: 0 });
     }
 
-    // Schatkisten met wapens/harnassen
-    const n = 10;
+    // Schatkisten
+    const n = 12;
     for (let i = 0; i < n; i++) {
-      const cx = 1000 + i * ((WORLD_W - 1400) / n) + rng() * 300;
+      let cx = 1000 + i * ((WORLD_W - 1400) / n) + rng() * 300;
       const near = this.platforms.filter(p => Math.abs(p.x - cx) < 350);
       let chest;
       if (near.length && rng() < 0.5) {
         const p = near[Math.floor(rng() * near.length)];
-        chest = { x: p.x + p.w / 2 - 20, y: p.y - 30 };
+        chest = { x: snap(p.x + p.w / 2 - 21), y: p.y - 10 * PX };
       } else {
-        chest = { x: cx, y: GROUND_Y - 30 };
+        while (nearMerchant(cx)) cx += 120;
+        chest = { x: snap(cx), y: GROUND_Y - 10 * PX };
       }
-      Object.assign(chest, { w: 40, h: 30, open: false });
+      Object.assign(chest, { w: 14 * PX, h: 10 * PX, open: false });
       chest.tier = tierAt(chest.x);
       this.chests.push(chest);
     }
 
     // Decoratie
-    for (let tx = 100; tx < WORLD_W; tx += 140 + rng() * 260) {
-      this.trees.push({ x: tx, s: 0.7 + rng() * 0.6, shade: rng() });
-    }
-    for (let rx = 50; rx < WORLD_W; rx += 200 + rng() * 400) {
-      this.rocks.push({ x: rx, w: 14 + rng() * 22 });
-    }
+    for (let tx = 100; tx < WORLD_W; tx += 140 + rng() * 260) this.trees.push({ x: snap(tx), v: Math.floor(rng() * 3) });
+    for (let bx = 60; bx < WORLD_W; bx += 180 + rng() * 380) this.bushes.push({ x: snap(bx) });
+    for (let rx = 50; rx < WORLD_W; rx += 220 + rng() * 420) this.rocks.push({ x: snap(rx) });
   }
 }

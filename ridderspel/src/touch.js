@@ -1,23 +1,26 @@
 // ===== Telefoon-/tabletbediening (aanraakknoppen op het scherm) =====
 // Wordt automatisch actief zodra je het scherm aanraakt.
-// De knoppen zetten dezelfde toetsen aan als het toetsenbord, dus de spellogica hoeft niets te weten van touch.
+// De knoppen zetten dezelfde 'toetsen' aan als het toetsenbord, dus de spellogica hoeft niets te weten van touch.
 
 const touch = { enabled: false, held: {}, touches: new Map() };
 
 const MOVE_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowDown'];
 
 const TOUCH_BTNS = [
-  { x: 85,  y: 455, r: 50, key: 'ArrowLeft',  label: '◀' },
-  { x: 205, y: 455, r: 50, key: 'ArrowRight', label: '▶' },
-  { x: 145, y: 362, r: 30, key: 'ArrowDown',  label: '▼' },
-  { x: 770, y: 468, r: 54, key: 'KeyJ',       icon: 'weapon' },
-  { x: 885, y: 400, r: 50, key: 'Space',      label: '▲' },
-  { x: 790, y: 352, r: 34, key: 'KeyE',       label: 'E' },
-  // Sneltoetsbalk onderin (zelfde plek als in ui.js) + inventaris-knop
-  { rect: { x: W / 2 - 62,  y: H - 62, w: 58, h: 52 }, key: 'Digit1' },
-  { rect: { x: W / 2 + 4,   y: H - 62, w: 58, h: 52 }, key: 'Digit2' },
-  { rect: { x: W / 2 + 70,  y: H - 62, w: 58, h: 52 }, key: 'KeyI' },
-  { rect: { x: W - 104,     y: 100,    w: 92, h: 30 }, key: 'KeyK', label: 'Opslaan' },
+  { x: 85,  y: 455, r: 50, key: 'ArrowLeft',  label: 'L' },
+  { x: 205, y: 455, r: 50, key: 'ArrowRight', label: 'R' },
+  { x: 145, y: 362, r: 30, key: 'ArrowDown',  label: 'D' },
+  { x: 775, y: 468, r: 52, key: 'KeyJ',       icon: 'weapon' },
+  { x: 885, y: 395, r: 48, key: 'Space',      label: 'U' },
+  { x: 800, y: 352, r: 34, key: 'KeyE',       label: 'E' },
+  { x: 666, y: 482, r: 38, key: 'KeyL',       icon: 'shield' },
+  // Vakjes en knoppen die ui.js al tekent: alleen het aanraakgebied staat hier
+  { rect: hotbarRect(0), key: 'Digit1' },
+  { rect: hotbarRect(1), key: 'Digit2' },
+  { rect: hotbarRect(2), key: 'Digit3' },
+  { rect: hotbarRect(3), key: 'KeyI' },
+  { rect: MENU_BTN, key: 'Menu' },
+  { rect: SAVE_BTN, key: 'KeyK' },
 ];
 
 function canvasPoint(t) {
@@ -30,13 +33,19 @@ function btnAt(pt) {
     if (b.rect) {
       const r = b.rect;
       if (pt.x >= r.x - 6 && pt.x <= r.x + r.w + 6 && pt.y >= r.y - 6 && pt.y <= r.y + r.h + 6) return b;
-    } else if (Math.hypot(pt.x - b.x, pt.y - b.y) <= b.r * 1.25) return b;
+    }
   }
-  return null;
+  let best = null, bd = Infinity;
+  for (const b of TOUCH_BTNS) {
+    if (b.rect) continue;
+    const d = Math.hypot(pt.x - b.x, pt.y - b.y);
+    if (d <= b.r * 1.2 && d < bd) { best = b; bd = d; }
+  }
+  return best;
 }
 
 function gameControlsActive() {
-  return state === 'play' && game && !game.invOpen;
+  return state === 'play' && game && !game.invOpen && !game.shopOpen && !confirmBox;
 }
 
 // Zet de toetsen aan/uit op basis van welke knoppen nu worden aangeraakt
@@ -59,7 +68,7 @@ function onTouchStart(e) {
     if (gameControlsActive()) {
       touch.touches.set(t.identifier, btnAt(pt));
     } else {
-      // Menu's en inventaris: een tik werkt als een muisklik
+      // Menu's, inventaris en winkel: een tik werkt als een muisklik
       mouse.x = pt.x; mouse.y = pt.y; mouse.clicked = true;
       touch.touches.set(t.identifier, null);
     }
@@ -111,43 +120,46 @@ function isPortrait() {
 
 function drawRotateHint() {
   ctx.fillStyle = '#111'; ctx.fillRect(0, 0, W, H);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#f3e3b5'; ctx.font = 'bold 64px sans-serif';
-  ctx.fillText('↻', W / 2, H / 2 - 30);
-  ctx.font = 'bold 44px sans-serif';
-  ctx.fillText('Draai je telefoon', W / 2, H / 2 + 50);
-  ctx.textAlign = 'left';
+  drawKnight(ctx, heroKnight, W / 2 - 14, 300 - 56, PX * 2);
+  text(ctx, 'Draai je telefoon', W / 2, 380, 48, COL.parchment, 'center', 700);
+  text(ctx, 'Dit spel speel je liggend', W / 2, 430, 24, '#bbb', 'center', 500);
+}
+
+// Pijltje in pixels (dir: -1 links, 1 rechts, 2 omhoog, 3 omlaag)
+function pixelArrow(ctx, cx, cy, dir, s) {
+  for (let i = 0; i < 5; i++) {
+    const len = (5 - i) * 2 - 1;
+    for (let j = 0; j < len; j++) {
+      const a = i - 2, b = j - (len - 1) / 2;
+      let x, y;
+      // a = -2 is de brede kant, a = 2 de punt
+      if (dir === -1) { x = -a; y = b; } else if (dir === 1) { x = a; y = b; }
+      else if (dir === 2) { x = b; y = -a; } else { x = b; y = a; }
+      ctx.fillRect(Math.round(cx + x * s - s / 2), Math.round(cy + y * s - s / 2), s, s);
+    }
+  }
 }
 
 function drawTouchControls(ctx, g) {
-  if (!touch.enabled || g.invOpen) return;
-  const nearSomething = !!g.interactHint();
+  if (!touch.enabled || g.invOpen || g.shopOpen) return;
+  const near = !!g.interactHint();
   for (const b of TOUCH_BTNS) {
-    if (b.rect) {
-      if (b.key === 'KeyK') {
-        const r = b.rect;
-        panel(ctx, r.x, r.y, r.w, r.h, keys.KeyK ? 0.85 : 0.5);
-        ctx.fillStyle = '#f3e3b5'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText(b.label, r.x + r.w / 2, r.y + 20); ctx.textAlign = 'left';
-      }
-      continue; // sneltoetsbalk tekent ui.js al
-    }
+    if (b.rect) continue;
     const down = keys[b.key];
-    const glow = b.key === 'KeyE' && nearSomething;
+    const glow = b.key === 'KeyE' && near;
     ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-    ctx.fillStyle = down ? 'rgba(255,255,255,0.35)' : glow ? 'rgba(201,162,39,0.45)' : 'rgba(0,0,0,0.28)';
+    ctx.fillStyle = down ? 'rgba(255,255,255,0.35)' : glow ? 'rgba(232,189,58,0.45)' : 'rgba(10,8,6,0.35)';
     ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = glow ? 'rgba(255,220,120,0.95)' : 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = PX;
+    ctx.strokeStyle = glow ? 'rgba(255,220,120,0.95)' : 'rgba(232,189,58,0.6)';
     ctx.stroke();
-    if (b.icon === 'weapon') {
-      drawItemIcon(ctx, g.player.weapon, b.x - 22, b.y - 22, 44);
-    } else {
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.font = 'bold ' + Math.round(b.r * 0.8) + 'px sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(b.label, b.x, b.y + 1);
-      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    }
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    if (b.icon === 'weapon') drawItemIcon(ctx, g.player.weapon, b.x - 24, b.y - 24, 48);
+    else if (b.icon === 'shield') { if (g.player.shield) drawItemIcon(ctx, g.player.shield, b.x - 16, b.y - 16, 32); }
+    else if (b.label === 'L') pixelArrow(ctx, b.x, b.y, -1, 6);
+    else if (b.label === 'R') pixelArrow(ctx, b.x, b.y, 1, 6);
+    else if (b.label === 'U') pixelArrow(ctx, b.x, b.y, 2, 6);
+    else if (b.label === 'D') pixelArrow(ctx, b.x, b.y, 3, 4);
+    else text(ctx, b.label, b.x, b.y + 10, 28, COL.white, 'center', 700, false);
   }
 }

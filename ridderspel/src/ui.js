@@ -1,238 +1,325 @@
-// ===== HUD, inventaris-scherm en meldingen =====
+// ===== HUD, knoppen, inventaris, winkel en bevestigingsvenster =====
 
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
+function inRect(m, r) { return m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h; }
 
-function panel(ctx, x, y, w, h, alpha = 0.55) {
-  ctx.fillStyle = 'rgba(15,12,10,' + alpha + ')';
-  roundRect(ctx, x, y, w, h, 8); ctx.fill();
-  ctx.strokeStyle = 'rgba(201,162,39,0.6)'; ctx.lineWidth = 1.5; ctx.stroke();
-}
-
-function bar(ctx, x, y, w, h, frac, col, label) {
-  ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = col; ctx.fillRect(x, y, w * Math.max(0, Math.min(1, frac)), h);
-  ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.strokeRect(x, y, w, h);
-  if (label) {
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(label, x + w / 2, y + h - 3);
-    ctx.textAlign = 'left';
+function wrapText(ctx, str, maxW) {
+  const words = str.split(' '), lines = [];
+  let line = '';
+  for (const w of words) {
+    const t = line ? line + ' ' + w : w;
+    if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; }
+    else line = t;
   }
+  if (line) lines.push(line);
+  return lines;
+}
+
+// Knop in pixel-stijl. Geeft true terug als er deze frame op geklikt/getikt is.
+function button(ctx, r, label, opts = {}) {
+  const hover = !touch.enabled && inRect(mouse, r);
+  const active = opts.selected || hover;
+  const dis = opts.disabled;
+  const x = Math.round(r.x), y = Math.round(r.y);
+  pxRect(ctx, x, y, r.w, r.h, '#0c0a08');
+  pxRect(ctx, x + PX, y + PX, r.w - 2 * PX, r.h - 2 * PX, dis ? '#4a4540' : active ? '#e8bd3a' : '#8a6414');
+  pxRect(ctx, x + 2 * PX, y + 2 * PX, r.w - 4 * PX, r.h - 4 * PX, dis ? '#2e2a26' : active ? '#5a4220' : (opts.danger ? '#4a1e18' : '#3a2c1c'));
+  pxRect(ctx, x + 2 * PX, y + 2 * PX, r.w - 4 * PX, PX, 'rgba(255,255,255,0.12)');
+  const size = opts.size || 18;
+  text(ctx, label, x + r.w / 2, y + r.h / 2 + size * 0.36, size, dis ? '#8a8580' : opts.danger ? '#ff9a8a' : active ? '#fff2b8' : COL.parchment, 'center', 600);
+  if (opts.sub) text(ctx, opts.sub, x + r.w / 2, y + r.h - 9, 12, dis ? '#777' : '#cdb98a', 'center', 400, false);
+  return !dis && mouse.clicked && inRect(mouse, r);
+}
+
+function iconBtn(ctx, r, drawIcon, selected) {
+  pxRect(ctx, r.x, r.y, r.w, r.h, '#0c0a08');
+  pxRect(ctx, r.x + PX, r.y + PX, r.w - 2 * PX, r.h - 2 * PX, selected ? '#e8bd3a' : '#8a6414');
+  pxRect(ctx, r.x + 2 * PX, r.y + 2 * PX, r.w - 4 * PX, r.h - 4 * PX, selected ? '#4a3a22' : '#241e19');
+  drawIcon();
+  return mouse.clicked && inRect(mouse, r);
 }
 
 function timeLabel(t) {
   if (t < 0.25) return 'Ochtend';
   if (t < 0.5) return 'Middag';
-  if (t < 0.7) return 'Avond';
+  if (t < NIGHT_START) return 'Avond';
   return 'Nacht';
 }
 
+const MENU_BTN = { x: W - 104, y: 10, w: 94, h: 36 };
+const SAVE_BTN = { x: W - 104, y: 52, w: 94, h: 30 };
+const HOTBAR = ['vlees', 'water', 'drank_genezing'];
+function hotbarRect(i) { return { x: W / 2 - 128 + i * 66, y: H - 62, w: 58, h: 52 }; }
+
 function drawHUD(ctx, g) {
   const p = g.player;
-  panel(ctx, 10, 10, 312, 122);
-  ctx.font = 'bold 13px sans-serif'; ctx.fillStyle = '#f3e3b5';
-  ctx.fillText('HP', 20, 31);
-  bar(ctx, 50, 20, 260, 15, p.hp / p.maxHp, p.hp / p.maxHp > 0.3 ? '#3fae49' : '#d9433a', Math.ceil(p.hp) + ' / ' + p.maxHp);
-  ctx.fillStyle = '#f3e3b5'; ctx.fillText('Lv ' + p.level, 16, 53);
-  bar(ctx, 50, 43, 260, 12, p.xp / p.xpNeeded(), '#d9b23a', p.xp + ' / ' + p.xpNeeded() + ' XP');
+  pixelPanel(ctx, 9, 9, 318, 162, 0.85);
+  text(ctx, 'HP', 22, 36, 15, COL.parchment, 'left', 700);
+  bar(ctx, 54, 21, 258, 18, p.hp / p.maxHp, p.hp / p.maxHp > 0.3 ? '#3fae49' : '#d9433a', Math.ceil(p.hp) + ' / ' + p.maxHp);
+  text(ctx, 'Lv' + p.level, 18, 58, 13, COL.parchment, 'left', 700);
+  bar(ctx, 54, 45, 258, 15, p.xp / p.xpNeeded(), '#d9b23a', p.xp + ' / ' + p.xpNeeded() + ' XP');
 
-  // Dag en tijd
-  ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif';
-  ctx.fillText('Dag ' + g.day + ' · ' + timeLabel(g.time), 20, 78);
-  bar(ctx, 170, 68, 140, 10, g.time, g.isNight ? '#3b4a8a' : '#f0c040');
+  text(ctx, 'Dag ' + g.day + ' · ' + timeLabel(g.time), 22, 84, 16, COL.white, 'left', 600);
+  bar(ctx, 192, 72, 120, 12, g.time, g.isNight ? '#4a5aa8' : '#f0c040');
 
-  // Dagelijkse behoeftes
   const meatOk = g.eaten >= MEAT_PER_DAY, waterOk = g.drunk >= WATER_PER_DAY;
-  drawItemIcon(ctx, 'vlees', 18, 88, 26);
-  ctx.font = 'bold 15px sans-serif';
-  ctx.fillStyle = meatOk ? '#6fdc6f' : '#ff8a7a';
-  ctx.fillText(g.eaten + ' / ' + MEAT_PER_DAY + ' gegeten', 48, 107);
-  drawItemIcon(ctx, 'water', 160, 88, 26);
-  ctx.fillStyle = waterOk ? '#6fdc6f' : '#ff8a7a';
-  ctx.fillText(g.drunk + ' / ' + WATER_PER_DAY + ' gedronken', 188, 107);
+  drawItemIcon(ctx, 'vlees', 18, 92, 32);
+  text(ctx, g.eaten + '/' + MEAT_PER_DAY + ' gegeten', 52, 114, 16, meatOk ? COL.green : COL.red, 'left', 600);
+  drawItemIcon(ctx, 'water', 170, 92, 32);
+  text(ctx, g.drunk + '/' + WATER_PER_DAY + ' gedronken', 204, 114, 16, waterOk ? COL.green : COL.red, 'left', 600);
 
-  // Opslag-indicator
+  drawItemIcon(ctx, 'goud', 18, 128, 32);
+  text(ctx, p.gold + ' goud', 52, 150, 16, COL.gold, 'left', 600);
+  if (p.buffs.kracht > 0) {
+    drawItemIcon(ctx, 'drank_kracht', 170, 128, 32);
+    text(ctx, 'Kracht ' + Math.ceil(p.buffs.kracht) + 's', 204, 150, 16, '#ffb04a', 'left', 600);
+  }
+
+  // Uitrusting
+  pixelPanel(ctx, W - 318, 9, 206, 78, 0.85);
+  drawItemIcon(ctx, p.weapon, W - 306, 22, 32);
+  text(ctx, ITEMS[p.weapon].name, W - 268, 34, 14, COL.white, 'left', 600);
+  text(ctx, 'Schade ' + p.dmg, W - 268, 52, 13, COL.parchment);
+  text(ctx, 'Verdediging ' + p.def, W - 268, 70, 13, COL.parchment);
+
+  // Menu-knop
+  if (button(ctx, MENU_BTN, 'MENU', { size: 16 })) { mouse.clicked = false; g.toMenu(); return; }
+  if (touch.enabled) button(ctx, SAVE_BTN, 'Opslaan', { size: 14 });
   if (g.savedFlash > 0) {
     ctx.globalAlpha = Math.min(1, g.savedFlash);
-    ctx.fillStyle = '#6fdc6f'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'right';
-    ctx.fillText('Opgeslagen', W - 14, 92); ctx.textAlign = 'left';
+    text(ctx, 'Opgeslagen', W - 14, touch.enabled ? 102 : 70, 14, COL.green, 'right', 600);
     ctx.globalAlpha = 1;
   }
 
-  // Uitrusting rechtsboven
-  panel(ctx, W - 200, 10, 190, 64);
-  drawItemIcon(ctx, p.weapon, W - 192, 18, 30);
-  ctx.fillStyle = '#fff'; ctx.font = '12px sans-serif';
-  ctx.fillText(ITEMS[p.weapon].name, W - 156, 30);
-  ctx.fillStyle = '#f3e3b5'; ctx.fillText('Schade ' + p.dmg, W - 156, 44);
-  if (p.armor) drawItemIcon(ctx, p.armor, W - 192, 44, 26);
-  ctx.fillStyle = '#fff';
-  ctx.fillText((p.armor ? ITEMS[p.armor].name : 'Geen harnas') + ' · Verd. ' + p.def, W - 156, 64);
-
-  // Sneltoetsbalk
-  const hb = [['1', 'vlees'], ['2', 'water']];
-  hb.forEach(([k, id], i) => {
-    const x = W / 2 - 62 + i * 66, y = H - 62;
-    panel(ctx, x, y, 58, 52, 0.6);
-    drawItemIcon(ctx, id, x + 13, y + 8, 32);
-    ctx.fillStyle = '#f3e3b5'; ctx.font = 'bold 11px sans-serif'; ctx.fillText(k, x + 5, y + 14);
-    ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.fillText('x' + p.inv.count(id), x + 54, y + 48); ctx.textAlign = 'left';
+  // Sneltoetsbalk + tas
+  HOTBAR.forEach((id, i) => {
+    const r = hotbarRect(i);
+    pixelPanel(ctx, r.x, r.y, r.w, r.h, 0.85);
+    drawItemIcon(ctx, id, r.x + 13, r.y + 8, 32);
+    text(ctx, String(i + 1), r.x + 8, r.y + 18, 12, COL.parchment, 'left', 700);
+    text(ctx, 'x' + p.inv.count(id), r.x + r.w - 7, r.y + r.h - 7, 12, COL.white, 'right', 700);
   });
-  if (touch.enabled) {
-    // Inventaris-knop naast de sneltoetsen (op telefoon is er geen I-toets)
-    const x = W / 2 + 70, y = H - 62;
-    panel(ctx, x, y, 58, 52, keys.KeyI ? 0.85 : 0.6);
-    ctx.fillStyle = '#8b5a2b';
-    roundRect(ctx, x + 15, y + 14, 28, 26, 5); ctx.fill();
-    ctx.strokeStyle = '#5a3a1e'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(x + 29, y + 15, 7, Math.PI, 0); ctx.stroke();
-    ctx.fillStyle = '#c9a227'; ctx.fillRect(x + 26, y + 22, 6, 5);
-    ctx.fillStyle = '#f3e3b5'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('Tas', x + 29, y + 50); ctx.textAlign = 'left';
+  const tr = hotbarRect(3);
+  pixelPanel(ctx, tr.x, tr.y, tr.w, tr.h, 0.85);
+  drawSprite(ctx, BAG, BAG_PAL, tr.x + 13, tr.y + 6, 2);
+  text(ctx, touch.enabled ? 'Tas' : 'I', tr.x + tr.w / 2, tr.y + tr.h - 6, 12, COL.parchment, 'center', 700);
+
+  // Korte uitleg van de besturing aan het begin (verdwijnt vanzelf; alles staat ook bij Regels)
+  if (!touch.enabled && g.hintT > 0) {
+    ctx.globalAlpha = Math.min(1, g.hintT);
+    pixelPanel(ctx, W / 2 - 330, 182, 660, 74, 0.9);
+    text(ctx, 'A/D lopen · W/Spatie springen · S omlaag · J/klik slaan · L/rechtsklik blokkeren', W / 2, 212, 14, COL.white, 'center');
+    text(ctx, 'E gebruiken · I tas · 1 eten · 2 drinken · 3 genezen · K opslaan · Esc menu', W / 2, 236, 14, COL.white, 'center');
+    ctx.globalAlpha = 1;
   }
 
-  // Besturing (alleen op computer)
-  if (!touch.enabled) {
-  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '11px sans-serif'; ctx.textAlign = 'right';
-  ctx.fillText('A/D lopen · W/Spatie springen · S omlaag · J/klik aanvallen', W - 12, H - 26);
-  ctx.fillText('E gebruiken · I inventaris · 1 eten · 2 drinken · K opslaan', W - 12, H - 12);
-  ctx.textAlign = 'left';
-  }
-
-  // Interactie-hint
+  // Interactie-hint boven de ridder
   const hint = g.interactHint();
   if (hint) {
-    ctx.font = 'bold 14px sans-serif';
+    ctx.font = font(15, 600);
     const tw = ctx.measureText(hint).width;
     const sx = p.x - g.camX + p.w / 2;
-    panel(ctx, sx - tw / 2 - 8, p.y - 44, tw + 16, 24, 0.7);
-    ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-    ctx.fillText(hint, sx, p.y - 27); ctx.textAlign = 'left';
+    pixelPanel(ctx, sx - tw / 2 - 12, p.y - 50, tw + 24, 30, 0.9);
+    text(ctx, hint, sx, p.y - 30, 15, COL.white, 'center', 600);
   }
 
   // Meldingen
-  ctx.font = 'bold 14px sans-serif';
   g.messages.forEach((m, i) => {
-    const y = (touch.enabled ? H - 235 : H - 80) - (g.messages.length - 1 - i) * 20;
+    const y = (touch.enabled ? H - 235 : H - 80) - (g.messages.length - 1 - i) * 21;
     ctx.globalAlpha = Math.min(1, m.t);
-    ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.fillText(m.text, 15, y + 1);
-    ctx.fillStyle = m.color;
-    ctx.fillText(m.text, 14, y);
+    text(ctx, m.text, 14, y, 15, m.color, 'left', 600);
   });
   ctx.globalAlpha = 1;
 }
 
-// ---- Inventaris ----
-const INV = { x: W / 2 - 240, y: 80, w: 480, h: 360, cols: 5, size: 52, gap: 6 };
-INV.sx = INV.x + 160; INV.sy = INV.y + 64;
-INV.weapon = { x: INV.x + 30, y: INV.y + 80, w: 60, h: 60 };
-INV.armor  = { x: INV.x + 30, y: INV.y + 170, w: 60, h: 60 };
+const BAG = [
+  '....kkkkk.....',
+  '...k.....k....',
+  '..k.......k...',
+  '.kkkkkkkkkkk..',
+  'kBBBBBBBBBBBk.',
+  'kBbbbbbbbbbBk.',
+  'kBBBBkgkBBBBk.',
+  'kBBBBkkkBBBBk.',
+  'kBBBBBBBBBBBk.',
+  'kbBBBBBBBBBbk.',
+  '.kkkkkkkkkkk..',
+];
+const BAG_PAL = { B: '#9a6a3a', b: '#6e4a26', g: '#e8bd3a' };
+
+// ===== Inventaris =====
+const INV = { x: 180, y: 46, w: 600, h: 440 };
+INV.sx = INV.x + 186; INV.sy = INV.y + 72; INV.size = 54; INV.gap = 6; INV.cols = 5;
+const EQUIP_SLOTS = [
+  { key: 'weapon', label: 'Wapen',  r: { x: INV.x + 30,  y: INV.y + 84,  w: 60, h: 60 } },
+  { key: 'armor',  label: 'Harnas', r: { x: INV.x + 30,  y: INV.y + 168, w: 60, h: 60 } },
+  { key: 'shield', label: 'Schild', r: { x: INV.x + 104, y: INV.y + 168, w: 60, h: 60 } },
+];
+const INV_CLOSE = { x: INV.x + INV.w - 46, y: INV.y + 12, w: 34, h: 32 };
 
 function slotRect(i) {
   const c = i % INV.cols, r = Math.floor(i / INV.cols);
   return { x: INV.sx + c * (INV.size + INV.gap), y: INV.sy + r * (INV.size + INV.gap), w: INV.size, h: INV.size };
 }
-function inRect(m, r) { return m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h; }
 
-function inventoryClick(g) {
-  const p = g.player;
-  for (let i = 0; i < p.inv.slots.length; i++) {
-    if (inRect(mouse, slotRect(i)) && p.inv.slots[i]) {
-      // Op telefoon: eerste tik toont info, tweede tik gebruikt het item
-      if (touch.enabled && g.invSelected !== i) { g.invSelected = i; return; }
-      g.useSlot(i); g.invSelected = -1; return;
-    }
-  }
-  if (!inRect(mouse, INV)) { g.invOpen = false; g.invSelected = -1; return; } // buiten het venster = sluiten
-  if (inRect(mouse, INV.armor) && p.armor) {
-    if (p.inv.add(p.armor, 1) === 0) { g.msg(ITEMS[p.armor].name + ' uitgedaan'); p.armor = null; }
-    else g.msg('Inventaris vol!', '#ff8a7a');
-  }
+function useLabel(it) {
+  if (it.type === 'food') return 'Eet op';
+  if (it.type === 'drink' || it.type === 'potion') return 'Drink op';
+  return 'Draag';
 }
 
 function drawInventory(ctx, g) {
   const p = g.player;
-  ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, 0, W, H);
-  panel(ctx, INV.x, INV.y, INV.w, INV.h, 0.92);
-  ctx.fillStyle = '#f3e3b5'; ctx.font = 'bold 20px serif';
-  ctx.fillText('Inventaris', INV.x + 20, INV.y + 34);
-  ctx.font = '12px sans-serif'; ctx.fillStyle = '#bbb';
-  ctx.fillText(touch.enabled ? 'Tik = info · nog eens = gebruiken · ernaast = sluiten'
-                             : 'Klik op een item om te eten, drinken of uit te rusten. I = sluiten', INV.x + 140, INV.y + 34);
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
+  pixelPanel(ctx, INV.x, INV.y, INV.w, INV.h, 0.97);
+  text(ctx, 'Inventaris', INV.x + 24, INV.y + 40, 26, COL.gold, 'left', 700);
+  drawItemIcon(ctx, 'goud', INV.x + 230, INV.y + 16, 32);
+  text(ctx, p.gold + ' goud', INV.x + 266, INV.y + 38, 17, COL.gold, 'left', 600);
+  let handled = false;
+  if (button(ctx, INV_CLOSE, 'X', { size: 18 })) { g.closePanels(); return; }
 
-  let hover = null;
-
-  // Uitrusting
-  ctx.fillStyle = '#f3e3b5'; ctx.font = 'bold 12px sans-serif';
-  ctx.fillText('Wapen', INV.weapon.x, INV.weapon.y - 6);
-  ctx.fillText('Harnas', INV.armor.x, INV.armor.y - 6);
-  for (const [r, id] of [[INV.weapon, p.weapon], [INV.armor, p.armor]]) {
-    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.strokeStyle = '#c9a227'; ctx.strokeRect(r.x, r.y, r.w, r.h);
-    if (id) { drawItemIcon(ctx, id, r.x + 8, r.y + 8, 44); if (inRect(mouse, r)) hover = { id, r, equipped: true }; }
+  // Uitrustingsvakken
+  for (const s of EQUIP_SLOTS) {
+    text(ctx, s.label, s.r.x, s.r.y - 6, 13, COL.parchment, 'left', 600);
+    const id = p[s.key];
+    const sel = g.invSel && g.invSel.equip === s.key;
+    if (iconBtn(ctx, s.r, () => { if (id) drawItemIcon(ctx, id, s.r.x + 6, s.r.y + 6, 48); }, sel)) {
+      g.invSel = id ? { equip: s.key } : null; handled = true;
+    }
   }
-  ctx.fillStyle = '#ddd'; ctx.font = '12px sans-serif';
-  ctx.fillText('Schade: ' + p.dmg, INV.x + 20, INV.y + 262);
-  ctx.fillText('Verdediging: ' + p.def, INV.x + 20, INV.y + 280);
-  ctx.fillText('Level: ' + p.level, INV.x + 20, INV.y + 298);
-  ctx.fillText('Verslagen: ' + g.kills, INV.x + 20, INV.y + 316);
+  const sy = INV.y + 262;
+  text(ctx, 'Schade: ' + p.dmg, INV.x + 30, sy, 14, COL.white);
+  text(ctx, 'Verdediging: ' + p.def, INV.x + 30, sy + 22, 14, COL.white);
+  text(ctx, 'Blokkeren: ' + Math.round(p.block * 100) + '%', INV.x + 30, sy + 44, 14, COL.white);
+  text(ctx, 'Level: ' + p.level, INV.x + 30, sy + 66, 14, COL.white);
+  text(ctx, 'Verslagen: ' + g.kills, INV.x + 30, sy + 88, 14, COL.white);
 
-  // Slots
+  // Rugzakvakken
   p.inv.slots.forEach((s, i) => {
     const r = slotRect(i);
-    const hov = inRect(mouse, r);
-    ctx.fillStyle = hov ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.07)';
-    ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.strokeStyle = 'rgba(201,162,39,0.5)'; ctx.strokeRect(r.x, r.y, r.w, r.h);
-    if (touch.enabled && g.invSelected === i) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 3; ctx.strokeRect(r.x, r.y, r.w, r.h); ctx.lineWidth = 1.5; }
-    if (s) {
-      drawItemIcon(ctx, s.id, r.x + 8, r.y + 8, 36);
-      if (s.n > 1) {
-        ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'right';
-        ctx.fillText(s.n, r.x + r.w - 4, r.y + r.h - 4); ctx.textAlign = 'left';
-      }
-      if (hov) hover = { id: s.id, r };
-    }
+    const sel = g.invSel && g.invSel.slot === i;
+    if (iconBtn(ctx, r, () => {
+      if (!s) return;
+      drawItemIcon(ctx, s.id, r.x + 11, r.y + 9, 32);
+      if (s.n > 1) text(ctx, String(s.n), r.x + r.w - 6, r.y + r.h - 6, 13, COL.white, 'right', 700);
+    }, sel)) { g.invSel = s ? { slot: i } : null; handled = true; }
   });
 
-  if (hover) drawTooltip(ctx, g, hover);
-}
+  // Details + knoppen van het gekozen item
+  const box = { x: INV.sx, y: INV.y + 322, w: INV.x + INV.w - 24 - INV.sx, h: 104 };
+  pxRect(ctx, box.x, box.y, box.w, box.h, 'rgba(0,0,0,0.35)');
+  const sel = g.invSel;
+  let id = null, slot = null;
+  if (sel && sel.slot !== undefined && p.inv.slots[sel.slot]) { slot = p.inv.slots[sel.slot]; id = slot.id; }
+  if (sel && sel.equip) id = p[sel.equip];
+  if (!id) {
+    g.invSel = null;
+    text(ctx, touch.enabled ? 'Tik op een item voor info.' : 'Klik op een item voor info.', box.x + 12, box.y + 30, 14, '#bbb');
+  } else {
+    const it = ITEMS[id];
+    drawItemIcon(ctx, id, box.x + 8, box.y + 10, 48);
+    text(ctx, it.name, box.x + 66, box.y + 26, 17, COL.gold, 'left', 700);
+    let stat = '';
+    if (it.type === 'weapon') stat = 'Schade ' + it.dmg + diffText(it.dmg, ITEMS[p.weapon].dmg, sel.equip);
+    else if (it.type === 'armor') stat = 'Verdediging ' + it.def + diffText(it.def, p.armor ? ITEMS[p.armor].def : 0, sel.equip);
+    else if (it.type === 'shield') stat = 'Verd. ' + it.def + ' · blokkeert ' + Math.round(it.block * 100) + '%' + diffText(it.def, p.shield ? ITEMS[p.shield].def : 0, sel.equip);
+    if (stat) text(ctx, stat, box.x + 66, box.y + 46, 13, COL.white);
+    ctx.font = font(13);
+    wrapText(ctx, it.desc, box.w - 200).slice(0, 2).forEach((l, i) => text(ctx, l, box.x + 66, box.y + (stat ? 66 : 48) + i * 17, 13, '#cfc6b0', 'left', 400, false));
 
-function drawTooltip(ctx, g, h) {
-  const it = ITEMS[h.id], p = g.player;
-  const lines = [[it.name, '#f3e3b5', 'bold 14px sans-serif']];
-  if (it.type === 'weapon') {
-    lines.push(['Schade ' + it.dmg, '#fff']);
-    if (!h.equipped) {
-      const diff = it.dmg - ITEMS[p.weapon].dmg;
-      lines.push([(diff >= 0 ? '+' : '') + diff + ' t.o.v. huidig', diff >= 0 ? '#6fdc6f' : '#ff8a7a']);
-    }
-  } else if (it.type === 'armor') {
-    lines.push(['Verdediging ' + it.def, '#fff']);
-    if (!h.equipped) {
-      const diff = it.def - p.def;
-      lines.push([(diff >= 0 ? '+' : '') + diff + ' t.o.v. huidig', diff >= 0 ? '#6fdc6f' : '#ff8a7a']);
+    const b1 = { x: box.x + box.w - 122, y: box.y + 10, w: 112, h: 38 };
+    const b2 = { x: box.x + box.w - 122, y: box.y + 56, w: 112, h: 38 };
+    if (sel.equip) {
+      if (sel.equip !== 'weapon' && button(ctx, b1, 'Uitdoen', { size: 16 })) {
+        if (p.inv.add(id, 1) === 0) { p[sel.equip] = null; g.msg(it.name + ' uitgedaan'); g.invSel = null; }
+        else g.msg('Rugzak vol!', COL.red);
+        handled = true;
+      }
+    } else if (slot) {
+      if (button(ctx, b1, useLabel(it), { size: 16 })) { g.useSlot(sel.slot); handled = true; }
+      if (button(ctx, b2, 'Gooi weg', { size: 16, danger: true })) {
+        p.inv.removeAt(sel.slot, 1);
+        g.msg(it.name + ' weggegooid', '#bbb');
+        handled = true;
+      }
     }
   }
-  if (it.desc) lines.push([it.desc, '#bbb']);
-  if (h.equipped) lines.push(['(uitgerust)', '#c9a227']);
 
-  ctx.font = '12px sans-serif';
-  const w = Math.max(...lines.map(l => { ctx.font = l[2] || '12px sans-serif'; return ctx.measureText(l[0]).width; })) + 20;
-  const hh = lines.length * 18 + 10;
-  let x = h.r.x + h.r.w + 6, y = h.r.y;
-  if (x + w > W) x = h.r.x - w - 6;
-  panel(ctx, x, y, w, hh, 0.95);
-  lines.forEach((l, i) => {
-    ctx.font = l[2] || '12px sans-serif'; ctx.fillStyle = l[1];
-    ctx.fillText(l[0], x + 10, y + 20 + i * 18);
+  if (mouse.clicked && !handled && !inRect(mouse, INV)) g.closePanels();
+}
+
+function diffText(v, cur, equipped) {
+  if (equipped) return ' (aan)';
+  const d = v - cur;
+  return d === 0 ? ' (gelijk)' : (d > 0 ? ' (+' : ' (') + d + ')';
+}
+
+// ===== Winkel =====
+const SHOP = { x: 150, y: 40, w: 660, h: 460 };
+const SHOP_CLOSE = { x: SHOP.x + SHOP.w - 46, y: SHOP.y + 12, w: 34, h: 32 };
+function shopCard(i) {
+  return { x: SHOP.x + 24 + (i % 4) * 155, y: SHOP.y + 62 + Math.floor(i / 4) * 72, w: 147, h: 64 };
+}
+
+function drawShop(ctx, g) {
+  const p = g.player, m = g.shopMerchant;
+  const stock = SHOP_STOCK[m.tier];
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
+  pixelPanel(ctx, SHOP.x, SHOP.y, SHOP.w, SHOP.h, 0.97);
+  text(ctx, 'Handelaar', SHOP.x + 24, SHOP.y + 40, 26, COL.gold, 'left', 700);
+  drawItemIcon(ctx, 'goud', SHOP.x + 220, SHOP.y + 16, 32);
+  text(ctx, p.gold + ' goud', SHOP.x + 256, SHOP.y + 38, 17, COL.gold, 'left', 600);
+  if (button(ctx, SHOP_CLOSE, 'X', { size: 18 })) { g.closePanels(); return; }
+  let handled = false;
+
+  stock.forEach((id, i) => {
+    const r = shopCard(i), it = ITEMS[id];
+    const sel = g.shopSel === id;
+    if (iconBtn(ctx, r, () => {
+      drawItemIcon(ctx, id, r.x + 10, r.y + 16, 32);
+      text(ctx, it.name, r.x + 48, r.y + 26, 13, COL.white, 'left', 600);
+      drawItemIcon(ctx, 'goud', r.x + 46, r.y + 32, 16);
+      text(ctx, String(it.price), r.x + 64, r.y + 46, 14, p.gold >= it.price ? COL.gold : COL.red, 'left', 700);
+    }, sel)) { g.shopSel = id; handled = true; }
   });
+
+  const box = { x: SHOP.x + 24, y: SHOP.y + SHOP.h - 104, w: SHOP.w - 48, h: 86 };
+  pxRect(ctx, box.x, box.y, box.w, box.h, 'rgba(0,0,0,0.35)');
+  if (!g.shopSel) {
+    text(ctx, touch.enabled ? 'Tik op iets om het te bekijken.' : 'Klik op iets om het te bekijken.', box.x + 12, box.y + 30, 14, '#bbb');
+  } else {
+    const id = g.shopSel, it = ITEMS[id];
+    drawItemIcon(ctx, id, box.x + 10, box.y + 19, 48);
+    text(ctx, it.name, box.x + 70, box.y + 28, 17, COL.gold, 'left', 700);
+    ctx.font = font(13);
+    wrapText(ctx, it.desc, box.w - 240).slice(0, 2).forEach((l, i) => text(ctx, l, box.x + 70, box.y + 50 + i * 17, 13, '#cfc6b0', 'left', 400, false));
+    const can = p.gold >= it.price, room = p.inv.hasRoomFor(id);
+    const b = { x: box.x + box.w - 160, y: box.y + 14, w: 150, h: 56 };
+    if (button(ctx, b, 'Koop', { size: 18, disabled: !can || !room, sub: !can ? 'te weinig goud' : !room ? 'rugzak vol' : it.price + ' goud' })) {
+      p.gold -= it.price;
+      p.inv.add(id, 1);
+      g.msg('Gekocht: ' + it.name, COL.gold);
+      handled = true;
+    }
+  }
+  if (mouse.clicked && !handled && !inRect(mouse, SHOP)) g.closePanels();
+}
+
+// ===== Bevestigingsvenster (bijv. "Weet je het zeker?") =====
+let confirmBox = null; // { text, yes, onYes }
+function askConfirm(msg, yes, onYes) { confirmBox = { text: msg, yes, onYes, age: 0 }; }
+
+function drawConfirm(ctx) {
+  if (!confirmBox) return false;
+  ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H);
+  const r = { x: W / 2 - 240, y: H / 2 - 100, w: 480, h: 200 };
+  pixelPanel(ctx, r.x, r.y, r.w, r.h, 0.98);
+  ctx.font = font(18, 600);
+  wrapText(ctx, confirmBox.text, r.w - 60).forEach((l, i) => text(ctx, l, W / 2, r.y + 50 + i * 26, 18, COL.parchment, 'center', 600));
+  const yes = { x: W / 2 - 170, y: r.y + r.h - 66, w: 160, h: 44 };
+  const no = { x: W / 2 + 10, y: r.y + r.h - 66, w: 160, h: 44 };
+  const keysOk = confirmBox.age++ > 0; // de toets die het venster opende telt niet mee
+  if (button(ctx, yes, confirmBox.yes, { danger: true }) || (keysOk && pressed.Enter)) { const f = confirmBox.onYes; confirmBox = null; mouse.clicked = false; f(); }
+  else if (button(ctx, no, 'Nee') || (keysOk && pressed.Escape)) { confirmBox = null; }
+  mouse.clicked = false; // klikken gaan niet door naar het scherm eronder
+  return true;
 }
