@@ -24,6 +24,7 @@ class Game {
     this.fullWarnT = 0;
     this.autosaveT = AUTOSAVE_INTERVAL;
     this.savedFlash = 0;
+    this.invSelected = -1;
     if (!fresh) return; // bij laden vult loadGame() de rest in
 
     for (let i = 0; i < 4; i++) this.spawn(800 + i * 450, i % 2 ? 'zwijn' : 'wolf');
@@ -197,6 +198,7 @@ class Game {
     if (p.hp <= 0) {
       p.hp = 0; p.dead = true;
       state = 'dead';
+      deadTime = 0;
       deleteSave(); // dood = opslag weg, anders kun je eindeloos vlak voor je dood herladen
     }
   }
@@ -241,7 +243,7 @@ class Game {
   // ---- Update ----
   update(dt) {
     const p = this.player;
-    if (pressed.KeyI || pressed.Tab) this.invOpen = !this.invOpen;
+    if (pressed.KeyI || pressed.Tab) { this.invOpen = !this.invOpen; this.invSelected = -1; }
     for (const m of this.messages) m.t -= dt;
     this.savedFlash = Math.max(0, this.savedFlash - dt);
     this.messages = this.messages.filter(m => m.t > 0);
@@ -276,7 +278,7 @@ class Game {
     this.autosaveT -= dt;
     if (this.autosaveT <= 0) this.save();
 
-    if ((pressed.KeyJ || mouse.clicked) && p.attackCd <= 0) {
+    if ((pressed.KeyJ || (mouse.clicked && !touch.enabled)) && p.attackCd <= 0) {
       p.attackT = 0.25; p.attackCd = 0.42; p.swingId++;
     }
     if (p.attackT > 0) {
@@ -404,6 +406,7 @@ class Game {
 
     drawNightOverlay(ctx, this);
     drawHUD(ctx, this);
+    drawTouchControls(ctx, this);
     if (this.invOpen) drawInventory(ctx, this);
   }
 }
@@ -411,6 +414,8 @@ class Game {
 // ===== Schermen =====
 let state = 'start';
 let game = null;
+let deadTime = 0;
+const NEW_GAME_BTN = { x: W / 2 - 110, y: 462, w: 220, h: 42 };
 
 function drawTitle(title, lines) {
   ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(0, 0, W, H);
@@ -438,18 +443,29 @@ function frame(dt) {
       'Elke dag moet je ' + MEAT_PER_DAY + ' stukken vlees eten en ' + WATER_PER_DAY + ' glas water drinken.',
       'Lukt dat niet, dan verlies je HP bij zonsopgang.',
       '',
-      'A/D lopen · W/Spatie springen · J of klik aanvallen',
-      'E put/kist gebruiken · I inventaris · 1 eten · 2 drinken',
-      '',
+      ...(touch.enabled ? [] : [
+        'A/D lopen · W/Spatie springen · J of klik aanvallen',
+        'E put/kist gebruiken · I inventaris · 1 eten · 2 drinken',
+        '',
+      ]),
       ...(savedData
-        ? ['ENTER: verder spelen (dag ' + savedData.day + ', level ' + savedData.player.level + ', opgeslagen ' + saveAgeText(savedData.savedAt) + ')',
-           'N: nieuw spel (je opgeslagen spel wordt gewist)']
-        : ['Druk op ENTER om te beginnen']),
+        ? [(touch.enabled ? 'Tik' : 'ENTER') + ': verder spelen (dag ' + savedData.day + ', level ' + savedData.player.level + ', opgeslagen ' + saveAgeText(savedData.savedAt) + ')',
+           touch.enabled ? '' : 'N: nieuw spel (je opgeslagen spel wordt gewist)']
+        : [touch.enabled ? 'Tik om te beginnen' : 'Druk op ENTER of klik om te beginnen']),
     ]);
-    if (pressed.Enter) {
+    const showNewBtn = touch.enabled && savedData;
+    if (showNewBtn) {
+      const r = NEW_GAME_BTN;
+      panel(ctx, r.x, r.y, r.w, r.h, 0.85);
+      ctx.fillStyle = '#ff8a7a'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('Nieuw spel (wist opslag)', W / 2, r.y + 27); ctx.textAlign = 'left';
+    }
+    const tapNew = showNewBtn && mouse.clicked && inRect(mouse, NEW_GAME_BTN);
+    if ((pressed.KeyN && savedData) || tapNew) startNew();
+    else if (pressed.Enter || mouse.clicked) {
       if (savedData) { game = loadGame(savedData); state = 'play'; }
       else startNew();
-    } else if (pressed.KeyN && savedData) startNew();
+    }
   } else if (state === 'play') {
     game.update(dt);
     game.draw();
@@ -459,9 +475,11 @@ function frame(dt) {
       'Je overleefde tot dag ' + game.day + ' en bereikte level ' + game.player.level + '.',
       'Verslagen wezens: ' + game.kills,
       '',
-      'Druk op R om opnieuw te beginnen',
+      touch.enabled ? 'Tik om opnieuw te beginnen' : 'Druk op R om opnieuw te beginnen',
     ]);
-    if (pressed.KeyR) { savedData = null; startNew(); }
+    deadTime += dt;
+    // Kleine wachttijd, zodat je niet per ongeluk meteen doorklikt
+    if (pressed.KeyR || (mouse.clicked && deadTime > 1)) { savedData = null; startNew(); }
   }
 }
 
@@ -488,7 +506,8 @@ let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  frame(dt);
+  if (isPortrait()) drawRotateHint(); // spel staat stil tot de telefoon gedraaid is
+  else frame(dt);
   for (const k in pressed) delete pressed[k];
   mouse.clicked = false;
   requestAnimationFrame(loop);

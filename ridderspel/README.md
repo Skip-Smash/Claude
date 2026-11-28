@@ -17,6 +17,16 @@ Een side-scroller over overleven, met een ridder. Het draait in de browser (HTML
 | 2 | Water drinken |
 | K | Opslaan |
 
+### Op telefoon of tablet
+Zodra je het scherm aanraakt, verschijnen er knoppen. Houd je telefoon liggend (staand pauzeert het spel).
+- Links: ◀ ▶ lopen (je kunt met je duim van de ene naar de andere pijl schuiven), ▼ om door een platform te vallen
+- Rechts: zwaard = aanvallen, ▲ = springen, E = put of kist gebruiken (de knop licht op als er iets in de buurt is)
+- Onderin: tik op vlees of water om te eten/drinken, **Tas** = inventaris
+- In de inventaris: tik één keer op een item om de info te zien, tik nog een keer om het te gebruiken, tik naast het venster om te sluiten
+- Rechtsboven: **Opslaan**
+
+Om het op je telefoon te spelen moet het spel online staan, bijvoorbeeld via GitHub Pages. Het bestand openen vanaf je telefoon werkt meestal niet.
+
 ## Wat er al in zit
 - **Overleven:** elke dag moet je 5 stukken vlees eten en 1 glas water drinken. Bij zonsopgang wordt dat gecontroleerd. Heb je het niet gehaald, dan kost elk ontbrekend stuk vlees 8 HP en ontbrekend water 25 HP. Heb je het wel gehaald, dan krijg je +20 HP.
 - **Dag/nacht:** één dag duurt 4 minuten. 's Nachts wordt het donker en komen er skeletten. Die zijn sterker en kunnen uitrusting laten vallen.

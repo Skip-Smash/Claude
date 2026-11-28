@@ -85,12 +85,26 @@ function drawHUD(ctx, g) {
     ctx.fillStyle = '#f3e3b5'; ctx.font = 'bold 11px sans-serif'; ctx.fillText(k, x + 5, y + 14);
     ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.fillText('x' + p.inv.count(id), x + 54, y + 48); ctx.textAlign = 'left';
   });
+  if (touch.enabled) {
+    // Inventaris-knop naast de sneltoetsen (op telefoon is er geen I-toets)
+    const x = W / 2 + 70, y = H - 62;
+    panel(ctx, x, y, 58, 52, keys.KeyI ? 0.85 : 0.6);
+    ctx.fillStyle = '#8b5a2b';
+    roundRect(ctx, x + 15, y + 14, 28, 26, 5); ctx.fill();
+    ctx.strokeStyle = '#5a3a1e'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(x + 29, y + 15, 7, Math.PI, 0); ctx.stroke();
+    ctx.fillStyle = '#c9a227'; ctx.fillRect(x + 26, y + 22, 6, 5);
+    ctx.fillStyle = '#f3e3b5'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('Tas', x + 29, y + 50); ctx.textAlign = 'left';
+  }
 
-  // Besturing
+  // Besturing (alleen op computer)
+  if (!touch.enabled) {
   ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '11px sans-serif'; ctx.textAlign = 'right';
   ctx.fillText('A/D lopen · W/Spatie springen · S omlaag · J/klik aanvallen', W - 12, H - 26);
   ctx.fillText('E gebruiken · I inventaris · 1 eten · 2 drinken · K opslaan', W - 12, H - 12);
   ctx.textAlign = 'left';
+  }
 
   // Interactie-hint
   const hint = g.interactHint();
@@ -106,7 +120,7 @@ function drawHUD(ctx, g) {
   // Meldingen
   ctx.font = 'bold 14px sans-serif';
   g.messages.forEach((m, i) => {
-    const y = H - 80 - (g.messages.length - 1 - i) * 20;
+    const y = (touch.enabled ? H - 235 : H - 80) - (g.messages.length - 1 - i) * 20;
     ctx.globalAlpha = Math.min(1, m.t);
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
     ctx.fillText(m.text, 15, y + 1);
@@ -131,8 +145,13 @@ function inRect(m, r) { return m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.
 function inventoryClick(g) {
   const p = g.player;
   for (let i = 0; i < p.inv.slots.length; i++) {
-    if (inRect(mouse, slotRect(i)) && p.inv.slots[i]) { g.useSlot(i); return; }
+    if (inRect(mouse, slotRect(i)) && p.inv.slots[i]) {
+      // Op telefoon: eerste tik toont info, tweede tik gebruikt het item
+      if (touch.enabled && g.invSelected !== i) { g.invSelected = i; return; }
+      g.useSlot(i); g.invSelected = -1; return;
+    }
   }
+  if (!inRect(mouse, INV)) { g.invOpen = false; g.invSelected = -1; return; } // buiten het venster = sluiten
   if (inRect(mouse, INV.armor) && p.armor) {
     if (p.inv.add(p.armor, 1) === 0) { g.msg(ITEMS[p.armor].name + ' uitgedaan'); p.armor = null; }
     else g.msg('Inventaris vol!', '#ff8a7a');
@@ -146,7 +165,8 @@ function drawInventory(ctx, g) {
   ctx.fillStyle = '#f3e3b5'; ctx.font = 'bold 20px serif';
   ctx.fillText('Inventaris', INV.x + 20, INV.y + 34);
   ctx.font = '12px sans-serif'; ctx.fillStyle = '#bbb';
-  ctx.fillText('Klik op een item om te eten, drinken of uit te rusten. I = sluiten', INV.x + 140, INV.y + 34);
+  ctx.fillText(touch.enabled ? 'Tik = info · nog eens = gebruiken · ernaast = sluiten'
+                             : 'Klik op een item om te eten, drinken of uit te rusten. I = sluiten', INV.x + 140, INV.y + 34);
 
   let hover = null;
 
@@ -172,6 +192,7 @@ function drawInventory(ctx, g) {
     ctx.fillStyle = hov ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.07)';
     ctx.fillRect(r.x, r.y, r.w, r.h);
     ctx.strokeStyle = 'rgba(201,162,39,0.5)'; ctx.strokeRect(r.x, r.y, r.w, r.h);
+    if (touch.enabled && g.invSelected === i) { ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 3; ctx.strokeRect(r.x, r.y, r.w, r.h); ctx.lineWidth = 1.5; }
     if (s) {
       drawItemIcon(ctx, s.id, r.x + 8, r.y + 8, 36);
       if (s.n > 1) {
