@@ -512,4 +512,5 @@ function loop(now) {
   mouse.clicked = false;
   requestAnimationFrame(loop);
 }
-requestAnimationFrame(loop);
+// Pas starten als alle scripts geladen zijn (online kan touch.js later binnenkomen)
+addEventListener("load", () => { last = performance.now(); requestAnimationFrame(loop); });
