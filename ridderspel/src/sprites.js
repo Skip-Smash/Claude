@@ -141,8 +141,21 @@ const SHIELD_PAL = {
   schild_ridder: { S: '#2f4a4a', s: '#e8bd3a', x: '#e8bd3a' },
 };
 
-function knightPalette(armor) {
-  return Object.assign({}, KNIGHT_BASE, ARMOR_PAL[armor || 'none']);
+function knightPalette(armor, boots) {
+  let pal;
+  if (armor && ITEMS[armor].rainbow) {
+    const st = rainbowStep();
+    const A = hueHex(st * 30, 85, 66), a = hueHex(st * 30, 80, 48), d = hueHex(st * 30, 75, 32);
+    const c = hueHex(((st + 6) % 12) * 30, 80, 45), C = hueHex(((st + 6) % 12) * 30, 75, 30);
+    pal = Object.assign({}, KNIGHT_BASE, { A, a, d, c, C, g: '#ffffff', M: A, m: a, n: d });
+  } else pal = Object.assign({}, KNIGHT_BASE, ARMOR_PAL[armor || 'none']);
+  if (boots) pal.B = ITEMS[boots].rainbow ? rainbowAt(3) : ITEMS[boots].color;
+  return pal;
+}
+function shieldPalette(id) {
+  if (!id) return null;
+  if (ITEMS[id].rainbow) return { S: rainbowAt(0), s: '#e8bd3a', x: '#ffffff' };
+  return SHIELD_PAL[id];
 }
 
 // Zwaard als pixel-lijn, zodat het in elke hoek nog als pixel-art oogt
@@ -157,8 +170,14 @@ function swordPixels(hx, hy, ang, len, wpn) {
     else if (i === 1) {
       for (let k = -2; k <= 2; k++) out.push([Math.round(hx + sx + Math.cos(ang) * k), Math.round(hy + sy + Math.sin(ang) * k), '#c9a227']);
     } else {
-      out.push([x, y, i === len ? wpn.dark : wpn.color]);
-      if (i < len) out.push([x + perpX, y + perpY, wpn.dark]);
+      if (wpn.rainbow) {
+        const h = ((rainbowStep() + i) % 12) * 30;
+        out.push([x, y, hueHex(h, 95, 65)]);
+        if (i < len) out.push([x + perpX, y + perpY, hueHex(h, 90, 45)]);
+      } else {
+        out.push([x, y, i === len ? wpn.dark : wpn.color]);
+        if (i < len) out.push([x + perpX, y + perpY, wpn.dark]);
+      }
     }
   }
   return out;
@@ -169,7 +188,7 @@ function drawKnight(ctx, p, sx, sy, s = PX) {
   const ox = Math.round(sx + p.w / 2 - KNIGHT_W * s / 2);
   const oy = Math.round(sy + p.h - 19 * s);
   const flip = p.facing < 0;
-  const pal = knightPalette(p.armor);
+  const pal = knightPalette(p.armor, p.boots);
   const X = gx => flip ? ox + (KNIGHT_W - 1 - gx) * s : ox + gx * s;
   const place = (grid, gp, gx, gy) => {
     const gw = Math.max(...grid.map(r => r.length));
@@ -179,7 +198,7 @@ function drawKnight(ctx, p, sx, sy, s = PX) {
   ctx.save();
   if (p.invuln > 0 && Math.floor(p.invuln * 20) % 2 === 0) ctx.globalAlpha = 0.45;
 
-  const shieldPal = p.shield ? SHIELD_PAL[p.shield] : null;
+  const shieldPal = shieldPalette(p.shield);
   if (shieldPal && !p.blocking) place(SHIELD_SMALL, shieldPal, 1, 7);
 
   const walking = p.onGround && Math.abs(p.vx) > 10;
@@ -198,10 +217,10 @@ function drawKnight(ctx, p, sx, sy, s = PX) {
   } else if (p.blocking) {
     ang = -0.15; hx = 9; hy = 9;
   }
-  const len = 9 + Math.min(3, wpn.tier);
-  if (wpn.tier === 3) {
+  const len = 9 + Math.min(4, wpn.tier);
+  if (wpn.tier >= 3) {
     ctx.globalAlpha *= 0.35;
-    for (const [x, y] of swordPixels(hx, hy, ang, len, wpn)) pxRect(ctx, X(x) - s, oy + y * s - s, s * 3, s * 3, '#7fd4ff');
+    for (const [x, y] of swordPixels(hx, hy, ang, len, wpn)) pxRect(ctx, X(x) - s, oy + y * s - s, s * 3, s * 3, wpn.rainbow ? rainbowAt(x) : '#7fd4ff');
     ctx.globalAlpha /= 0.35;
   }
   for (const [x, y, col] of swordPixels(hx, hy, ang, len, wpn)) pxRect(ctx, X(x), oy + y * s, s, s, col);
@@ -307,8 +326,9 @@ function drawCreature(ctx, c, sx, sy) {
   // Roosters cachen per combinatie: we bewaren ze, zodat bake() ze herkent
   grid = cachedGrid(c.type + frame, grid);
   const c2 = bake(grid, pal);
-  const x = sx + c.w / 2 - c2.width * PX / 2;
-  const y = sy + c.h - c2.height * PX;
+  const sc = c.giant ? PX * 2 : PX;
+  const x = sx + c.w / 2 - c2.width * sc / 2;
+  const y = sy + c.h - c2.height * sc;
   if (c.stun > 0) {
     ctx.fillStyle = '#ffd23a';
     for (let i = 0; i < 3; i++) {
@@ -316,9 +336,14 @@ function drawCreature(ctx, c, sx, sy) {
       pxRect(ctx, sx + c.w / 2 + Math.cos(a) * 12, y - 8 + Math.sin(a) * 4, PX, PX, '#ffd23a');
     }
   }
-  drawBaked(ctx, c2, x, y, PX, flip);
+  drawBaked(ctx, c2, x, y, sc, flip);
 
-  if (c.hp < c.maxHp) {
+  if (c.giant) {
+    const bw = c.w;
+    text(ctx, 'REUZEN' + c.def.name.toUpperCase(), sx + c.w / 2, y - 22, 15, '#ff6a5a', 'center', 700);
+    pxRect(ctx, sx - 3, y - 15, bw + 6, 12, OUTLINE);
+    pxRect(ctx, sx, y - 12, bw * (c.hp / c.maxHp), 6, '#e74c3c');
+  } else if (c.hp < c.maxHp) {
     const bw = Math.max(30, c.w);
     pxRect(ctx, sx + c.w / 2 - bw / 2 - 3, y - 12, bw + 6, 9, OUTLINE);
     pxRect(ctx, sx + c.w / 2 - bw / 2, y - 9, bw * (c.hp / c.maxHp), 3, '#e74c3c');
@@ -467,7 +492,7 @@ function getMoon() {
 let groundTile = null;
 function getGroundTile() {
   if (groundTile) return groundTile;
-  const w = 64, h = 30;
+  const w = 64, h = 84;
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const x = c.getContext('2d');
   const r = mulberry32(4242);
@@ -485,7 +510,7 @@ function getGroundTile() {
       else if (q < 0.09) { x.fillStyle = '#86603e'; x.fillRect(i, j, 1, 1); }
     }
   }
-  for (let s = 0; s < 6; s++) {
+  for (let s = 0; s < 16; s++) {
     const sx = Math.floor(r() * (w - 3)), sy = 9 + Math.floor(r() * (h - 12));
     x.fillStyle = '#3b2a1c'; x.fillRect(sx, sy, 3, 2);
     x.fillStyle = '#8a8f96'; x.fillRect(sx, sy, 2, 1);
@@ -555,17 +580,48 @@ function drawBackground(ctx, g) {
       const wx = x + g.camX * L.f;
       let y = L.base - Math.sin(wx * L.freq) * L.amp - Math.sin(wx * L.freq * 2.7 + 1) * L.amp * 0.4;
       y = Math.round(y / PX) * PX;
-      ctx.fillStyle = col; ctx.fillRect(x, y, PX * 2, GROUND_Y - y + 10);
+      ctx.fillStyle = col; ctx.fillRect(x, y, PX * 2, H - y);
       if (snow && y < L.base - L.amp * 0.75) { ctx.fillStyle = snow; ctx.fillRect(x, y, PX * 2, PX * 2); }
     }
   }
 }
 
-function drawPlatform(ctx, x, y, w) {
+// Grond tekenen: elk stuk grond op zijn eigen hoogte, met een donkere rand bij elke trede
+function drawTerrain(ctx, w, cam) {
+  const tile = getGroundTile(), tw = tile.width * PX;
+  const segs = w.ground;
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    if (s.x1 < cam - 10 || s.x0 > cam + W + 10) continue;
+    const x0 = s.x0 - cam, x1 = s.x1 - cam;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x0, 0, x1 - x0, H); ctx.clip();
+    for (let x = -(cam % tw); x < W; x += tw) {
+      if (x + tw < x0 || x > x1) continue;
+      drawBaked(ctx, tile, x, s.y - 2 * PX, PX);
+    }
+    ctx.restore();
+    // zijkant van een trede: donkere rand en schaduw aan de hoge kant
+    const next = segs[i + 1];
+    if (next && next.y !== s.y) {
+      const hiLeft = s.y < next.y, top = Math.min(s.y, next.y), bot = Math.max(s.y, next.y);
+      const ex = x1;
+      if (hiLeft) {
+        pxRect(ctx, ex - PX, top, PX, bot - top + 2 * PX, OUTLINE);
+        pxRect(ctx, ex - 2 * PX, top + 3 * PX, PX, bot - top - PX, '#553a24');
+      } else {
+        pxRect(ctx, ex, top, PX, bot - top + 2 * PX, OUTLINE);
+        pxRect(ctx, ex + PX, top + 3 * PX, PX, bot - top - PX, '#553a24');
+      }
+    }
+  }
+}
+
+function drawPlatform(ctx, x, y, w, high) {
   const h = 5 * PX;
   pxRect(ctx, x, y, w, h, OUTLINE);
-  pxRect(ctx, x + PX, y + PX, w - 2 * PX, h - 2 * PX, '#8a5a30');
-  pxRect(ctx, x + PX, y + PX, w - 2 * PX, PX, '#b07a44');
+  pxRect(ctx, x + PX, y + PX, w - 2 * PX, h - 2 * PX, high ? '#7d858c' : '#8a5a30');
+  pxRect(ctx, x + PX, y + PX, w - 2 * PX, PX, high ? '#c9d0d6' : '#b07a44');
   pxRect(ctx, x + PX, y + h - 2 * PX, w - 2 * PX, PX, '#5e3c1e');
   for (let i = 10 * PX; i < w - 3 * PX; i += 10 * PX) {
     pxRect(ctx, x + i, y + PX, PX, h - 2 * PX, '#5e3c1e');
@@ -583,21 +639,20 @@ function drawWorld(ctx, g) {
 
   for (const t of w.trees) {
     if (!vis(t.x - 45, 90)) continue;
-    drawBaked(ctx, getTree(t.v), t.x - cam - 14 * PX, GROUND_Y - 36 * PX + PX, PX);
+    drawBaked(ctx, getTree(t.v), t.x - cam - 14 * PX, t.y - 36 * PX + PX, PX);
   }
   for (const b of w.bushes) {
     if (!vis(b.x, 50)) continue;
-    drawBaked(ctx, getBush(), b.x - cam, GROUND_Y - 8 * PX, PX);
+    drawBaked(ctx, getBush(), b.x - cam, b.y - 8 * PX, PX);
   }
 
-  const tile = getGroundTile(), tw = tile.width * PX;
-  for (let x = -(cam % tw); x < W; x += tw) drawBaked(ctx, tile, x, GROUND_Y - 2 * PX, PX);
+  drawTerrain(ctx, w, cam);
   for (const r of w.rocks) {
     if (!vis(r.x, 40)) continue;
-    drawBaked(ctx, getRock(), r.x - cam, GROUND_Y - 4 * PX, PX);
+    drawBaked(ctx, getRock(), r.x - cam, r.y - 4 * PX, PX);
   }
 
-  for (const p of w.platforms) if (vis(p.x, p.w)) drawPlatform(ctx, p.x - cam, p.y, p.w);
+  for (const p of w.platforms) if (vis(p.x, p.w)) drawPlatform(ctx, p.x - cam, p.y, p.w, p.high);
   for (const m of w.merchants) {
     if (!vis(m.x, m.w)) continue;
     drawSprite(ctx, MERCHANT, MERCHANT_PAL, m.x - cam, m.y, PX);
@@ -631,6 +686,7 @@ function drawNightOverlay(ctx, g) {
 // ================= TEKST & PANELEN IN PIXEL-STIJL =================
 
 function text(ctx, str, x, y, size, color = COL.white, align = 'left', weight = 500, shadow = true) {
+  if (color === 'rainbow') color = rainbowAt(x / 60);
   ctx.font = font(size, weight);
   ctx.textAlign = align;
   if (shadow) { ctx.fillStyle = 'rgba(0,0,0,0.75)'; ctx.fillText(str, x + 2, y + 2); }

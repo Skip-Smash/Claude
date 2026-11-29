@@ -21,15 +21,34 @@ const ITEMS = {
   schild_hout:   { name: 'Houten schild',  type: 'shield', tier: 1, def: 1, block: 0.5, price: 20,  desc: 'Blokkeert de helft van de schade.' },
   schild_ijzer:  { name: 'IJzeren schild', type: 'shield', tier: 2, def: 2, block: 0.7, price: 70,  desc: 'Blokkeert 70% van de schade.' },
   schild_ridder: { name: 'Riddersschild',  type: 'shield', tier: 3, def: 4, block: 0.9, price: 170, desc: 'Blokkeert 90% van de schade.' },
+
+  laarzen_spring: { name: 'Springlaarzen', type: 'boots', tier: 1, jumps: 2, speed: 1, price: 120, color: '#2f8fd6', dark: '#1d5a8a', desc: 'Dubbel springen! Druk in de lucht nog een keer op springen.' },
+
+  // ===== Legendarisch: alleen te krijgen van reuzenmonsters =====
+  zwaard_regenboog:  { name: 'Regenboogzwaard',  type: 'weapon', tier: 4, dmg: 60, rainbow: true, legendary: true, price: 0, desc: 'Legendarisch! Elke klap is een regenboog.' },
+  harnas_regenboog:  { name: 'Regenboogharnas',  type: 'armor',  tier: 4, def: 15, rainbow: true, legendary: true, price: 0, desc: 'Legendarisch! Glanst in alle kleuren.' },
+  schild_regenboog:  { name: 'Regenboogschild',  type: 'shield', tier: 4, def: 7, block: 1, rainbow: true, legendary: true, price: 0, desc: 'Legendarisch! Blokkeert ALLES van voren.' },
+  laarzen_regenboog: { name: 'Regenbooglaarzen', type: 'boots',  tier: 4, jumps: 3, speed: 1.3, rainbow: true, legendary: true, price: 0, desc: 'Legendarisch! Drie keer springen en 30% sneller.' },
 };
+const LEGENDARY = ['zwaard_regenboog', 'harnas_regenboog', 'schild_regenboog', 'laarzen_regenboog'];
+
+// ===== Regenboogkleuren (in 12 stapjes, zodat de plaatjes gecachet kunnen worden) =====
+function hueHex(h, s = 90, l = 60) {
+  s /= 100; l /= 100;
+  const f = n => { const k = (n + h / 30) % 12; const c = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(c * 255).toString(16).padStart(2, '0'); };
+  return '#' + f(0) + f(8) + f(4);
+}
+function rainbowStep(offset = 0) { return ((Math.floor(performance.now() / 110 + offset) % 12) + 12) % 12; }
+function rainbowAt(offset = 0, l = 60) { return hueHex(rainbowStep(offset) * 30, 90, l); }
+function nameColor(id) { return ITEMS[id] && ITEMS[id].rainbow ? 'rainbow' : COL.gold; }
 
 const EQUIP_TYPES = { weapon: 'weapon', armor: 'armor', shield: 'shield' };
 
 // Uitrusting die je kunt vinden per niveau (verder in de wereld = beter)
 const GEAR_BY_TIER = {
-  1: ['zwaard_ijzer', 'harnas_leer', 'schild_hout'],
-  2: ['zwaard_staal', 'harnas_malie', 'schild_ijzer'],
-  3: ['zwaard_rune', 'harnas_plaat', 'schild_ridder'],
+  1: ['zwaard_ijzer', 'harnas_leer', 'schild_hout', 'laarzen_spring'],
+  2: ['zwaard_staal', 'harnas_malie', 'schild_ijzer', 'laarzen_spring'],
+  3: ['zwaard_rune', 'harnas_plaat', 'schild_ridder', 'laarzen_spring'],
 };
 const FOODS = ['brood', 'appel', 'kaas', 'vlees'];
 
@@ -43,9 +62,9 @@ function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
 function randInt(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
 
 // Wat er in een kist zit: altijd goud, plus uitrusting, een drankje of eten
-function rollChestLoot(tier) {
-  const loot = [['goud', randInt(4 * tier, 12 * tier)]];
-  const r = Math.random();
+function rollChestLoot(tier, high) {
+  const loot = [['goud', randInt(4 * tier, 12 * tier) * (high ? 2 : 1)]];
+  const r = high ? 0 : Math.random(); // kisten op hoge plekken hebben altijd uitrusting
   if (r < 0.35) loot.push([pick(GEAR_BY_TIER[tier]), 1]);
   else if (r < 0.6) loot.push([Math.random() < 0.65 ? 'drank_genezing' : 'drank_kracht', 1]);
   else loot.push([pick(FOODS), randInt(2, 3)]);
@@ -268,6 +287,24 @@ const ICON_POTION = [
   '................',
   '................',
 ];
+const ICON_BOOTS = [
+  '................',
+  '...kkkkk........',
+  '...kBBBk........',
+  '...kBbBk...kk...',
+  '...kBBBk..kWWk..',
+  '...kBbBk.kWWWk..',
+  '...kBBBk.kWWk...',
+  '...kBBBkkkkk....',
+  '...kBBBBBBBk....',
+  '..kBBBBBBBBBk...',
+  '..kBBBBBBBBBBk..',
+  '..kssssssssssk..',
+  '..kkkkkkkkkkkk..',
+  '................',
+  '................',
+  '................',
+];
 const ICON_COIN = [
   '................',
   '................',
@@ -300,16 +337,36 @@ const ICONS = {
 };
 
 function iconFor(id) {
-  if (ICONS[id]) return ICONS[id];
   const it = ITEMS[id];
+  if (it && it.rainbow) return rainbowIcon(id, it);
+  if (ICONS[id]) return ICONS[id];
   if (it.type === 'weapon') return ICONS[id] = [ICON_SWORD, { W: it.color, w: it.dark, g: '#c9a227', H: '#5a3a1e' }];
   if (it.type === 'armor') { const p = ARMOR_PAL[id]; return ICONS[id] = [ICON_ARMOR, { A: p.A, a: p.a, g: p.g }]; }
   if (it.type === 'shield') return ICONS[id] = [ICON_SHIELD, SHIELD_PAL[id]];
+  if (it.type === 'boots') return ICONS[id] = [ICON_BOOTS, { B: it.color, b: it.dark, s: '#2a2a32', W: '#ffffff' }];
   return ICONS.goud;
+}
+
+function rainbowIcon(id, it) {
+  const st = rainbowStep();
+  const a = hueHex(st * 30, 90, 62), b = hueHex(st * 30, 85, 42), c = hueHex(((st + 4) % 12) * 30, 90, 60);
+  if (it.type === 'weapon') return [ICON_SWORD, { W: a, w: c, g: '#e8bd3a', H: '#5a3a1e' }];
+  if (it.type === 'armor') return [ICON_ARMOR, { A: a, a: b, g: c }];
+  if (it.type === 'shield') return [ICON_SHIELD, { S: a, s: '#e8bd3a', x: '#ffffff' }];
+  return [ICON_BOOTS, { B: a, b: c, s: '#2a2a32', W: '#ffffff' }];
 }
 
 // size bij voorkeur een veelvoud van 16 (16, 32, 48) voor scherpe pixels
 function drawItemIcon(ctx, id, x, y, size) {
   const [grid, pal] = iconFor(id);
   drawSprite(ctx, grid, pal, x, y, size / 16);
+  if (ITEMS[id] && ITEMS[id].legendary) {
+    // twinkelende sterretjes rond legendarische items
+    const t = performance.now() / 150, s = size / 16;
+    for (let i = 0; i < 3; i++) {
+      if ((Math.floor(t) + i * 2) % 5 > 2) continue;
+      const sx = x + ((i * 7 + 3) % 15) * s, sy = y + ((i * 11 + 1) % 14) * s;
+      pxRect(ctx, sx, sy, Math.max(2, s), Math.max(2, s), '#ffffff');
+    }
+  }
 }

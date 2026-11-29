@@ -51,8 +51,10 @@ class Game {
 
   difficulty(x) { return 1 + (x / WORLD_W) * 1.5 + (this.day - 1) * 0.08; }
 
-  spawn(x, type) {
-    this.creatures.push(new Creature(type, x, this.difficulty(x) * (type === 'skelet' ? 1.1 : 1)));
+  spawn(x, type, giant = false) {
+    const c = new Creature(type, x, this.difficulty(x) * (type === 'skelet' ? 1.1 : 1), this.world, giant);
+    this.creatures.push(c);
+    return c;
   }
 
   textFx(text, x, y, color) { this.particles.push({ kind: 'text', text, x, y, vy: -50, t: 1, color }); }
@@ -115,11 +117,12 @@ class Game {
     if (!s) return;
     const it = ITEMS[s.id];
     if (it.type === 'food' || it.type === 'drink' || it.type === 'potion') { this.consume(s.id, i); return; }
-    const key = it.type === 'weapon' ? 'weapon' : it.type === 'armor' ? 'armor' : 'shield';
+    const key = { weapon: 'weapon', armor: 'armor', shield: 'shield', boots: 'boots' }[it.type];
     const old = p[key];
     p[key] = s.id;
     p.inv.slots[i] = old ? { id: old, n: 1 } : null;
-    this.msg(it.name + ' uitgerust', COL.gold);
+    this.msg(it.name + ' uitgerust', nameColor(p[key]));
+    if (it.type === 'boots') this.msg(it.jumps === 3 ? 'Je kunt nu DRIE keer springen!' : 'Je kunt nu dubbel springen! Spring in de lucht nog een keer.', COL.blue);
   }
 
   // ---- Interactie met putten, kisten en handelaars ----
@@ -146,7 +149,7 @@ class Game {
     const { well, chest, merchant } = this.nearby();
     if (chest) {
       chest.open = true;
-      for (const [id, n] of rollChestLoot(chest.tier)) this.drop(id, n, chest.x + chest.w / 2, chest.y);
+      for (const [id, n] of rollChestLoot(chest.tier, chest.high)) this.drop(id, n, chest.x + chest.w / 2, chest.y);
       this.burst(chest.x + chest.w / 2, chest.y, COL.gold, 16);
       this.msg('Kist geopend!', COL.gold);
     } else if (merchant) {
@@ -176,6 +179,8 @@ class Game {
     if (c.state === 'charge') c.state = 'chase';
     this.textFx((crit ? 'KRITIEK ' : '') + dmg, c.x + c.w / 2, c.y - 6, crit ? '#ffd24a' : COL.white);
     this.burst(c.x + c.w / 2, c.y + c.h / 2, c.type === 'skelet' ? '#e8e6dc' : '#b03030', 5);
+    if (ITEMS[p.weapon].rainbow) for (let i = 0; i < 12; i++) this.burst(c.x + c.w / 2, c.y + c.h / 2, hueHex(i * 30), 1);
+    if (c.giant) { c.kbT = 0.08; c.kbVx = p.facing * 120; } // reuzen schuiven bijna niet
     if (c.hp <= 0) this.killCreature(c);
   }
 
@@ -188,9 +193,20 @@ class Game {
       if (id === 'gear') this.drop(pick(GEAR_BY_TIER[tierAt(c.x)]), 1, cx, cy);
       else this.drop(id, n, cx, cy);
     }
-    this.drop('goud', randInt(c.def.gold[0], c.def.gold[1]), cx, cy);
+    const k = c.giant ? GIANT.gold : 1;
+    this.drop('goud', randInt(c.def.gold[0] * k, c.def.gold[1] * k), cx, cy);
+    if (c.giant) {
+      // Reuzen: kans op legendarisch, anders altijd topuitrusting
+      if (Math.random() < GIANT.legendaryChance) {
+        this.drop(pick(LEGENDARY), 1, cx, cy);
+        this.msg('De reus liet iets LEGENDARISCHS vallen!', 'rainbow');
+      } else this.drop(pick(GEAR_BY_TIER[3]), 1, cx, cy);
+      this.drop('vlees', 3, cx, cy);
+      this.msg('Je hebt een reus verslagen!', COL.gold);
+      for (let i = 0; i < 24; i++) this.burst(cx, cy + c.h / 2, hueHex(i * 15), 1);
+    }
     this.burst(cx, cy + c.h / 2, c.type === 'skelet' ? '#e8e6dc' : '#8a2a2a', 14);
-    this.gainXp(c.def.xp);
+    this.gainXp(c.def.xp * (c.giant ? GIANT.xp : 1));
   }
 
   gainXp(n) {
@@ -314,6 +330,7 @@ class Game {
 
     // Speler
     p.update(dt, this.world);
+    if (p.airJump) { p.airJump = false; this.burst(p.x + p.w / 2, p.y + p.h, p.boots && ITEMS[p.boots].rainbow ? rainbowAt(0) : '#ffffff', 8); }
     if (pressed.Digit1) this.consume('vlees');
     if (pressed.Digit2) this.consume('water');
     if (pressed.Digit3) this.consume('drank_genezing');
@@ -344,7 +361,7 @@ class Game {
     // Wezens
     for (const c of this.creatures) {
       if (c.dead) continue;
-      c.update(dt, p);
+      c.update(dt, p, this.world);
       if (!p.dead && p.invuln <= 0 && c.attackCd <= 0 && c.stun <= 0 && overlap(p, c)) {
         c.attackCd = 1.2;
         this.hurtPlayer(c.dmg, c);
@@ -366,8 +383,13 @@ class Game {
         const side = Math.random() < 0.5 ? -1 : 1;
         const off = 650 + Math.random() * 700;
         let x = p.x + side * off;
-        if (x < 600 || x > WORLD_W - 100) x = p.x - side * off;
-        if (x >= 600 && x <= WORLD_W - 100) this.spawn(x, type);
+        if (x < 600 || x > WORLD_W - 200) x = p.x - side * off;
+        // Heel soms een reus (nooit vlak bij de start, en maar één tegelijk)
+        const giant = x > 1800 && !this.creatures.some(c => c.giant) && Math.random() < 0.05;
+        if (x >= 600 && x <= WORLD_W - 200) {
+          const c = this.spawn(x, type, giant);
+          if (giant) this.msg('Pas op! Er is een REUZEN' + c.def.name.toUpperCase() + ' in de buurt!', '#ff6a5a');
+        }
       }
     }
 
@@ -390,11 +412,12 @@ class Game {
         const left = p.inv.add(it.id, it.n);
         const got = it.n - left;
         if (got > 0) {
-          this.msg('+' + got + ' ' + ITEMS[it.id].name);
           const ti = ITEMS[it.id];
+          this.msg('+' + got + ' ' + ti.name + (ti.legendary ? ' (LEGENDARISCH!)' : ''), ti.legendary ? 'rainbow' : COL.white);
           const better = (ti.type === 'weapon' && ti.dmg > ITEMS[p.weapon].dmg) ||
             (ti.type === 'armor' && ti.def > (p.armor ? ITEMS[p.armor].def : 0)) ||
-            (ti.type === 'shield' && ti.def > (p.shield ? ITEMS[p.shield].def : 0));
+            (ti.type === 'shield' && ti.def > (p.shield ? ITEMS[p.shield].def : 0)) ||
+            (ti.type === 'boots' && ti.jumps > (p.boots ? ITEMS[p.boots].jumps : 1));
           if (better) this.msg('Beter dan wat je nu hebt! Open je tas om het te dragen.', COL.gold);
         }
         it.n = left;
@@ -417,7 +440,7 @@ class Game {
   }
 
   floorBelow(o) {
-    let floor = GROUND_Y;
+    let floor = this.world.groundUnder(o.x, o.x + o.w);
     for (const pl of this.world.platforms) {
       if (o.x + o.w > pl.x && o.x < pl.x + pl.w && o.y + o.h <= pl.y + 2 && pl.y < floor) floor = pl.y;
     }

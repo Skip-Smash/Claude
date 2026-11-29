@@ -237,14 +237,16 @@ const RULES = [
   ['Waar haal je het?', 'Wolven geven 1 stuk vlees, zwijnen 2. Water haal je bij een put (elke put 1 glas per dag). Brood, appels en kaas geven HP, maar tellen niet als vlees.'],
   ['Dag en nacht', 'Een dag duurt 4 minuten. \'s Nachts komen er skeletten: sterker, maar ze kunnen uitrusting laten vallen.'],
   ['Kisten en goud', 'Kisten bevatten goud, eten, drankjes en uitrusting. Wezens laten ook goud vallen. Hoe verder naar rechts, hoe betere buit, maar ook sterkere wezens.'],
-  ['De handelaar', 'Bij de handelaar koop je eten, water, drankjes, zwaarden, harnassen en schilden.'],
+  ['De handelaar', 'Er zijn maar twee handelaars: één bij de start en één heel ver weg. Ze verkopen eten, water, drankjes en uitrusting. Putten zijn ook schaars, dus neem water mee!'],
+  ['Springlaarzen', 'Met springlaarzen spring je in de lucht nog een keer (dubbele sprong). Zo haal je de hoge stenen platforms, waar kisten met betere buit staan.'],
+  ['Reuzen en legendarisch', 'Heel soms verschijnt een reus: twee keer zo groot en veel sterker. Versla je hem, dan heb je kans op een legendarisch regenboog-item. Die vind je nergens anders!'],
   ['Vechten en blokkeren', 'Met je schild blokkeer je aanvallen van voren. Blok je een stormend zwijn, dan raakt het even versuft. Met XP ga je een level omhoog: meer HP en meer schade.'],
   ['Opslaan', 'Het spel slaat automatisch op. Ga je dood, dan is je spel voorbij en begin je opnieuw.'],
 ];
 const CONTROLS = [
-  ['Lopen', 'A / D of pijltjes', '◀ ▶ links onderin'],
-  ['Springen', 'W, pijl omhoog of Spatie', '▲ knop'],
-  ['Door platform zakken', 'S of pijl omlaag', '▼ knop'],
+  ['Lopen', 'A / D of pijltjes', 'pijlen links onderin'],
+  ['Springen (2x met laarzen)', 'W, pijl omhoog of Spatie', 'pijl omhoog'],
+  ['Door platform zakken', 'S of pijl omlaag', 'pijl omlaag'],
   ['Aanvallen', 'J of linkermuisknop', 'zwaardknop'],
   ['Blokkeren', 'L of rechtermuisknop (vasthouden)', 'schildknop (vasthouden)'],
   ['Put, kist, handelaar', 'E', 'E-knop'],
@@ -267,17 +269,17 @@ function drawRules(ctx, dt) {
   parchment(ctx, pr.x, pr.y, pr.w, pr.h);
 
   if (rulesUI.tab === 0) {
-    // twee kolommen
-    const colW = (pr.w - 90) / 2;
-    let col = 0, y = pr.y + 40;
+    // drie kolommen; een blok dat niet meer past gaat naar de volgende kolom
+    const cols = 3, gap = 24, colW = (pr.w - 48 - gap * (cols - 1)) / cols;
+    let col = 0, y = pr.y + 34;
     RULES.forEach(([title, body]) => {
-      ctx.font = font(15);
+      ctx.font = font(14);
       const lines = wrapText(ctx, body, colW);
-      const need = 24 + lines.length * 19 + 12;
-      if (col === 0 && y + need > pr.y + pr.h - 10) { col = 1; y = pr.y + 40; }
-      const x = pr.x + 30 + col * (colW + 30);
-      text(ctx, title, x, y, 19, '#7a3b10', 'left', 700, false);
-      lines.forEach((l, i) => text(ctx, l, x, y + 22 + i * 19, 15, COL.ink, 'left', 500, false));
+      const need = 21 + lines.length * 17 + 12;
+      if (y + need > pr.y + pr.h - 8 && col < cols - 1) { col++; y = pr.y + 34; }
+      const x = pr.x + 24 + col * (colW + gap);
+      text(ctx, title, x, y, 17, '#7a3b10', 'left', 700, false);
+      lines.forEach((l, i) => text(ctx, l, x, y + 20 + i * 17, 14, COL.ink, 'left', 500, false));
       y += need;
     });
   } else {

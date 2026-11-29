@@ -77,9 +77,9 @@ function drawHUD(ctx, g) {
   // Uitrusting
   pixelPanel(ctx, W - 318, 9, 206, 78, 0.85);
   drawItemIcon(ctx, p.weapon, W - 306, 22, 32);
-  text(ctx, ITEMS[p.weapon].name, W - 268, 34, 14, COL.white, 'left', 600);
+  text(ctx, ITEMS[p.weapon].name, W - 268, 34, 14, ITEMS[p.weapon].rainbow ? 'rainbow' : COL.white, 'left', 600);
   text(ctx, 'Schade ' + p.dmg, W - 268, 52, 13, COL.parchment);
-  text(ctx, 'Verdediging ' + p.def, W - 268, 70, 13, COL.parchment);
+  text(ctx, (p.maxJumps > 1 ? 'Verd. ' : 'Verdediging ') + p.def + (p.maxJumps > 1 ? ' · ' + p.maxJumps + 'x springen' : ''), W - 268, 70, 13, COL.parchment);
 
   // Menu-knop
   if (button(ctx, MENU_BTN, 'MENU', { size: 16 })) { mouse.clicked = false; g.toMenu(); return; }
@@ -151,6 +151,7 @@ const INV = { x: 180, y: 46, w: 600, h: 440 };
 INV.sx = INV.x + 186; INV.sy = INV.y + 72; INV.size = 54; INV.gap = 6; INV.cols = 5;
 const EQUIP_SLOTS = [
   { key: 'weapon', label: 'Wapen',  r: { x: INV.x + 30,  y: INV.y + 84,  w: 60, h: 60 } },
+  { key: 'boots',  label: 'Laarzen', r: { x: INV.x + 104, y: INV.y + 84,  w: 60, h: 60 } },
   { key: 'armor',  label: 'Harnas', r: { x: INV.x + 30,  y: INV.y + 168, w: 60, h: 60 } },
   { key: 'shield', label: 'Schild', r: { x: INV.x + 104, y: INV.y + 168, w: 60, h: 60 } },
 ];
@@ -217,11 +218,12 @@ function drawInventory(ctx, g) {
   } else {
     const it = ITEMS[id];
     drawItemIcon(ctx, id, box.x + 8, box.y + 10, 48);
-    text(ctx, it.name, box.x + 66, box.y + 26, 17, COL.gold, 'left', 700);
+    text(ctx, it.name, box.x + 66, box.y + 26, 17, nameColor(id), 'left', 700);
     let stat = '';
     if (it.type === 'weapon') stat = 'Schade ' + it.dmg + diffText(it.dmg, ITEMS[p.weapon].dmg, sel.equip);
     else if (it.type === 'armor') stat = 'Verdediging ' + it.def + diffText(it.def, p.armor ? ITEMS[p.armor].def : 0, sel.equip);
     else if (it.type === 'shield') stat = 'Verd. ' + it.def + ' · blokkeert ' + Math.round(it.block * 100) + '%' + diffText(it.def, p.shield ? ITEMS[p.shield].def : 0, sel.equip);
+    else if (it.type === 'boots') stat = it.jumps + 'x springen' + (it.speed > 1 ? ' · ' + Math.round((it.speed - 1) * 100) + '% sneller' : '') + diffText(it.jumps, p.boots ? ITEMS[p.boots].jumps : 1, sel.equip);
     if (stat) text(ctx, stat, box.x + 66, box.y + 46, 13, COL.white);
     ctx.font = font(13);
     wrapText(ctx, it.desc, box.w - 200).slice(0, 2).forEach((l, i) => text(ctx, l, box.x + 66, box.y + (stat ? 66 : 48) + i * 17, 13, '#cfc6b0', 'left', 400, false));
@@ -289,7 +291,7 @@ function drawShop(ctx, g) {
   } else {
     const id = g.shopSel, it = ITEMS[id];
     drawItemIcon(ctx, id, box.x + 10, box.y + 19, 48);
-    text(ctx, it.name, box.x + 70, box.y + 28, 17, COL.gold, 'left', 700);
+    text(ctx, it.name, box.x + 70, box.y + 28, 17, nameColor(id), 'left', 700);
     ctx.font = font(13);
     wrapText(ctx, it.desc, box.w - 240).slice(0, 2).forEach((l, i) => text(ctx, l, box.x + 70, box.y + 50 + i * 17, 13, '#cfc6b0', 'left', 400, false));
     const can = p.gold >= it.price, room = p.inv.hasRoomFor(id);

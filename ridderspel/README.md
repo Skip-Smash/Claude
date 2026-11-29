@@ -15,7 +15,7 @@ Het spel draait in de browser (HTML5 canvas, puur JavaScript, geen installatie n
 | Wat | Computer | Telefoon |
 |---|---|---|
 | Lopen | A / D of pijltjes | pijlknoppen links |
-| Springen | W / pijl omhoog / Spatie | pijl omhoog |
+| Springen (in de lucht nog eens = dubbele sprong met laarzen) | W / pijl omhoog / Spatie | pijl omhoog |
 | Door een platform zakken | S / pijl omlaag | pijl omlaag |
 | Aanvallen | J of linkermuisknop | zwaardknop |
 | Blokkeren (vasthouden) | L of rechtermuisknop | schildknop |
@@ -30,8 +30,11 @@ Het spel draait in de browser (HTML5 canvas, puur JavaScript, geen installatie n
 - **Vlees** krijg je van wolven (1) en zwijnen (2). **Water** haal je bij putten (1 glas per put per dag). **Brood, appels en kaas** geven HP, maar tellen niet als vlees.
 - **'s Nachts** komen er skeletten: sterker, met kans op uitrusting.
 - **Kisten** bevatten goud, eten, drankjes (genezing of kracht) en uitrusting.
-- **Handelaars** (bij de start en verderop) verkopen eten, water, drankjes en uitrusting voor goud.
-- **Uitrusting:** 4 zwaarden, 3 harnassen en 3 schilden. Met een schild blokkeer je aanvallen van voren. Blok je een stormend zwijn, dan raakt het even versuft.
+- **Landschap:** heuvels en treden op verschillende hoogtes. Elke trede is met een gewone sprong te halen.
+- **Handelaars en putten zijn schaars:** er zijn 2 handelaars (bij de start en heel ver weg) en maar een paar putten. Neem water mee!
+- **Springlaarzen** (uit kisten) geven een dubbele sprong. Daarmee haal je de hoge stenen platforms, waar betere kisten staan.
+- **Reuzen:** heel soms verschijnt een reuzenwolf, -zwijn of -skelet, twee keer zo groot en veel sterker. Alleen reuzen kunnen **legendarische regenboog-items** laten vallen (40% kans).
+- **Uitrusting in 5 niveaus:** hout → ijzer → staal → runen → legendarisch (regenboog). Er zijn zwaarden, harnassen, schilden en laarzen. Het Regenboogschild blokkeert alles, en met de Regenbooglaarzen spring je drie keer. Met een schild blokkeer je aanvallen van voren. Blok je een stormend zwijn, dan raakt het even versuft.
 - **Tas:** kies een item en daarna *Eet op*, *Drink op*, *Draag* of *Gooi weg* (steeds 1 stuk).
 - **Opslaan** gaat automatisch (elke 30 seconden, bij zonsopgang, bij MENU en als je het tabblad sluit). Ga je dood, dan wordt je opslag gewist.
 

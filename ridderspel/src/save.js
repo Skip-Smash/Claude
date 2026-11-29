@@ -3,7 +3,7 @@
 
 const PROFILES_KEY = 'laatste-ridder-profielen';
 const OLD_SAVE_KEY = 'laatste-ridder-save'; // opslag uit de eerste versie (zonder namen)
-const SAVE_VERSION = 2;
+const SAVE_VERSION = 3;
 const AUTOSAVE_INTERVAL = 30; // seconden
 const MAX_PROFILES = 5;
 
@@ -65,7 +65,7 @@ function saveGame(g) {
       x: p.x, y: p.y, facing: p.facing,
       hp: p.hp, maxHp: p.maxHp,
       level: p.level, xp: p.xp, gold: p.gold,
-      weapon: p.weapon, armor: p.armor, shield: p.shield,
+      weapon: p.weapon, armor: p.armor, shield: p.shield, boots: p.boots,
       buffs: p.buffs,
       slots: p.inv.slots,
     },
@@ -80,7 +80,7 @@ function readSave(name = currentPlayer) {
   if (!name) return null;
   try {
     const d = JSON.parse(storageGet(saveKey(name)));
-    if (!d || !(d.v === 1 || d.v === 2) || !d.player) return null;
+    if (!d || ![1, 2, 3].includes(d.v) || !d.player) return null;
     return d;
   } catch (e) {
     return null;
@@ -107,6 +107,7 @@ function loadGame(d) {
   p.weapon = valid(s.weapon, 'weapon') ? s.weapon : 'zwaard_hout';
   p.armor = valid(s.armor, 'armor') ? s.armor : null;
   p.shield = s.shield === undefined ? 'schild_hout' : (valid(s.shield, 'shield') ? s.shield : null); // v1 had nog geen schild
+  p.boots = valid(s.boots, 'boots') ? s.boots : null;
   p.buffs = { kracht: (s.buffs && s.buffs.kracht) || 0 };
   p.inv.slots = p.inv.slots.map((_, i) => {
     const it = s.slots[i];
@@ -115,7 +116,9 @@ function loadGame(d) {
 
   // De wereld wordt uit dezelfde 'seed' opnieuw opgebouwd; daarna zetten we kisten/putten terug
   (d.wells || []).forEach((v, i) => { if (g.world.wells[i]) g.world.wells[i].lastDay = v; });
-  if (d.v === 2) (d.chests || []).forEach((v, i) => { if (g.world.chests[i]) g.world.chests[i].open = v; });
+  // oudere opslag: de wereld ziet er nu anders uit (heuvels), dus zet de ridder netjes op de grond
+  if (d.v !== SAVE_VERSION) p.y = g.world.groundUnder(p.x, p.x + p.w) - p.h;
+  if (d.v === SAVE_VERSION) (d.chests || []).forEach((v, i) => { if (g.world.chests[i]) g.world.chests[i].open = v; });
   for (const it of d.pickups || []) {
     if (valid(it.id) || it.id === 'goud') g.pickups.push({ id: it.id, n: it.n, x: it.x, y: it.y, w: 20, h: 20, vx: 0, vy: 0, age: 1 });
   }
